@@ -56,9 +56,8 @@ TOOLS = [
         inputSchema={
             "type": "object",
             "properties": {
-                "factory_name": {"type": "string"},
             },
-            "required": ["factory_name"],
+            "required": [],
         },
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
     ),
@@ -178,7 +177,7 @@ TOOLS = [
             },
             "required": ["service_name", "reason"],
         },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True),
     ),
     Tool(
         name="forward_linked_service_definition",
@@ -202,6 +201,6 @@ TOOLS = [
             },
             "required": ["service_name", "reason"],
         },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True),
     ),
 ]

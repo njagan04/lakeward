@@ -7,9 +7,8 @@ TOOLS = [
         inputSchema={
             "type": "object",
             "properties": {
-                "factory_name":{"type": "string"}
             },
-            "required":["factory_name"],
+            "required": [],
         },
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
     ),
@@ -140,10 +139,9 @@ TOOLS = [
         inputSchema={
             "type": "object",
             "properties": {
-                "factory_name": {"type": "string"},
                 "hours": {"type": "integer", "default": 24, "description": "How far back to search, in hours."},
             },
-            "required": ["factory_name"],
+            "required": [],
         },
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
     ),
@@ -324,7 +322,7 @@ TOOLS = [
             },
             "required": ["pipeline_name", "reason"],
         },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True),
     ),
     Tool(
         name="forward_pipeline_definition",
@@ -349,7 +347,7 @@ TOOLS = [
             },
             "required": ["pipeline_name", "reason"],
         },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True),
     ),
     Tool(
         name="cancel_pipeline_run",

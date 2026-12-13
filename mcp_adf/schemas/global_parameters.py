@@ -165,7 +165,7 @@ TOOLS = [
             },
             "required": ["global_parameter_name", "reason"],
         },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True),
     ),
     Tool(
         name="forward_global_parameter_definition",
@@ -189,6 +189,6 @@ TOOLS = [
             },
             "required": ["global_parameter_name", "reason"],
         },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True),
     ),
 ]

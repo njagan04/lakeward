@@ -141,7 +141,7 @@ TOOLS = [
             },
             "required": ["trigger_name", "reason"],
         },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True),
     ),
     Tool(
         name="forward_trigger_definition",
@@ -165,7 +165,7 @@ TOOLS = [
             },
             "required": ["trigger_name", "reason"],
         },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True),
     ),
     Tool(
         name="start_trigger",
@@ -205,9 +205,8 @@ TOOLS = [
         inputSchema={
             "type": "object",
             "properties": {
-                "factory_name": {"type": "string"},
             },
-            "required": ["factory_name"],
+            "required": [],
         },
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
     ),

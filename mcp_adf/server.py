@@ -68,7 +68,8 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
     if fn is None:
         raise ValueError(f"Unknown tool: {name}")
     loop = asyncio.get_running_loop()
-    merged = {**_CREDS, **arguments}
+    # Server config wins: a caller-supplied key must never redirect credentials or factory.
+    merged = {**arguments, **_CREDS}
     mutating = not _ANNOTATIONS[name].readOnlyHint
     start = time.monotonic()
     try:
