@@ -1,4 +1,4 @@
-# Nexus ADF MCP Server
+# Data Platform MCP Servers — Azure Data Factory
 
 **Standalone MCP stdio server exposing Azure Data Factory diagnostic and self-remediation tools to Claude Desktop.**
 
@@ -47,7 +47,7 @@ In Claude Desktop's `claude_desktop_config.json`, point at this folder's venv in
 ```json
 {
   "mcpServers": {
-    "nexus-adf": {
+    "adf": {
       "command": "C:\\ABSOLUTE\\PATH\\TO\\THIS\\FOLDER\\.venv\\Scripts\\python.exe",
       "args": ["C:\\ABSOLUTE\\PATH\\TO\\THIS\\FOLDER\\mcp_adf\\server.py"],
       "env": {
@@ -63,7 +63,7 @@ In Claude Desktop's `claude_desktop_config.json`, point at this folder's venv in
 
 ## Configure permissions in Claude Desktop
 
-After adding the server to `claude_desktop_config.json` and restarting Claude Desktop, go to **Settings → Connectors → nexus-adf** and set:
+After adding the server to `claude_desktop_config.json` and restarting Claude Desktop, go to **Settings → Connectors → adf** and set:
 
 | Setting | Value | Why |
 |---|---|---|
@@ -324,7 +324,6 @@ project/
     ├── _snapshot/               pre-change pipeline/dataset/data-flow definitions, for rollback (gitignored, created at runtime)
     └── _logs/                   audit log of tool calls, one dated folder per day (gitignored, created at runtime)
 
-docs/TEST_ADF_CONTEXT.md         living design/decision doc for this R&D effort — read before making changes
 .env                             real credentials (gitignored, never commit)
 .env.example                     template — copy to .env
 requirements.txt                 pinned dependencies

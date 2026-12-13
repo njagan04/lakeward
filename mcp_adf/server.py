@@ -35,7 +35,7 @@ Full workflow guidance (tool-call economy, diagnose-before-fix, mutation approva
 verification, rollback semantics) is provided in the project instructions — follow it.
 """
 
-server = Server("nexus-adf", instructions=_INSTRUCTIONS)
+server = Server("adf", instructions=_INSTRUCTIONS)
 
 _TOOLS = list(schemas.TOOLS)
 
