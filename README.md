@@ -1,82 +1,137 @@
-# Data Platform MCP Servers — Azure Data Factory
+# Data Platform MCP
 
-**Standalone MCP stdio server exposing Azure Data Factory diagnostic and self-remediation tools to Claude Desktop.**
+[![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/) [![MCP](https://img.shields.io/badge/MCP-compatible-6E56CF)](https://modelcontextprotocol.io/)
 
-Given a failing pipeline, it walks Claude through diagnosing the actual root cause (activity errors, run history, raw pipeline/dataset/linked-service/data-flow definitions), proposing a fix, applying it with human approval, and rolling back automatically if verification shows it didn't work.
+**Model Context Protocol servers that let AI assistants diagnose, repair and roll back data platform workloads, with a human approving every change.**
 
-- 🔍 **Diagnose first** — evidence-driven root-cause analysis before any fix is proposed
-- ✅ **Human-in-the-loop** — every mutating call requires explicit approval with a stated reason
-- ⏪ **Always reversible** — every checkpoint (pipeline, dataset, linked service, data flow, global parameter) is snapshotted before a mutating change, so nothing destructive is ever unrecoverable
-- 📦 **Self-contained** — has its own `.venv` and `.env`, no dependency on any other folder
-
----
+Data Platform MCP gives any MCP-compatible AI client (Claude, GitHub Copilot in VS Code, Cursor, Windsurf, Cline and others) safe operational access to your data platforms. Point it at a failing Azure Data Factory pipeline and it finds the root cause from run history, activity errors and raw definitions, proposes a fix, applies it only after you approve, verifies the result, and rolls back if the fix did not work.
 
 ## Contents
 
-- [Setup](#setup)
-- [Register with Claude Desktop](#register-with-claude-desktop)
-- [Configure permissions in Claude Desktop](#configure-permissions-in-claude-desktop)
-- [Instructions](#instructions)
-- [Tools](#tools) — 66 tools across 7 categories
-- [Structure](#structure)
+- [Supported platforms](#supported-platforms)
+- [Highlights](#highlights)
+- [How it works](#how-it-works)
+- [Quick start](#quick-start)
+- [Configuration](#configuration)
+- [Safety model](#safety-model)
+- [Example prompts](#example-prompts)
+- [Tool reference](#tool-reference)
+- [Project layout](#project-layout)
+- [Development](#development)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [Security](#security)
 
----
+## Supported platforms
 
-## Setup
+| Platform | Server | Status |
+|---|---|---|
+| Azure Data Factory | `mcp_adf` | Available, 66 tools |
+| Microsoft Fabric | `fabric-mcp` | Planned |
+| Databricks | `databricks-mcp` | Planned |
 
-```bash
-python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
+Each platform ships as its own server, so you enable only the ones you use.
+
+## Highlights
+
+- **Evidence before action.** The assistant reads run history, activity errors and the real pipeline, dataset, linked service and data flow definitions before it proposes anything.
+- **Human in the loop.** Every mutating tool takes a stated `reason` and triggers an approval prompt in the client.
+- **Reversible by design.** Pipelines, triggers, datasets, linked services, data flows and global parameters are snapshotted before every change. Step back, step forward or restore any named checkpoint.
+- **Audited.** Every tool call is written to a JSON Lines audit log, without credentials.
+- **Lightweight.** Pure Python, no database or service to run.
+
+## How it works
+
+```text
+ Diagnose  ->  Propose  ->  Approve  ->  Apply  ->  Verify
+                                                      |
+                                       not fixed?  -> Undo (back to the snapshot)
 ```
 
-Fill in `.env` with the target factory's service principal credentials:
+1. **Diagnose.** Find the failing activity, read its input and output, and read the real configuration behind it.
+2. **Propose.** State the root cause, the fix, the tools that will apply it and how it will be verified.
+3. **Approve and apply.** One change at a time, each shown to you with its reason before it runs.
+4. **Verify.** Re-run and check the real outcome, not just the definition that was written.
+5. **Undo if needed.** Return to the previous checkpoint; history is never deleted.
 
-| Variable | Description |
-|---|---|
-| `ADF_TENANT_ID` | Azure AD tenant ID |
-| `ADF_CLIENT_ID` | Service principal client ID |
-| `ADF_CLIENT_SECRET` | Service principal client secret |
-| `ADF_SUBSCRIPTION_ID` | Azure subscription ID |
-| `ADF_RESOURCE_GROUP` | Resource group containing the factory |
-| `ADF_FACTORY_NAME` | Target Data Factory name |
+## Quick start
 
-## Register with Claude Desktop
+**Prerequisites:** Python 3.11+ and a service principal with access to the target Azure Data Factory (Reader to diagnose; Data Factory Contributor to apply changes).
 
-In Claude Desktop's `claude_desktop_config.json`, point at this folder's venv interpreter and `mcp_adf/server.py` (add this alongside your existing config, don't replace it):
+```bash
+git clone https://github.com/njagan04/mcp-servers.git
+cd mcp-servers
+python -m venv .venv
+.venv/Scripts/pip install -r requirements.txt   # macOS/Linux: .venv/bin/pip
+```
+
+Create a `.env` file in the repository root (see [Configuration](#configuration)), then register the server in your MCP client's configuration:
 
 ```json
 {
   "mcpServers": {
     "adf": {
-      "command": "C:\\ABSOLUTE\\PATH\\TO\\THIS\\FOLDER\\.venv\\Scripts\\python.exe",
-      "args": ["C:\\ABSOLUTE\\PATH\\TO\\THIS\\FOLDER\\mcp_adf\\server.py"],
-      "env": {
-        "PYTHONPATH": "C:\\ABSOLUTE\\PATH\\TO\\THIS\\FOLDER"
-      }
+      "command": "C:\\path\\to\\mcp-servers\\.venv\\Scripts\\python.exe",
+      "args": ["C:\\path\\to\\mcp-servers\\mcp_adf\\server.py"],
+      "env": { "PYTHONPATH": "C:\\path\\to\\mcp-servers" }
     }
-  },
-  ...claude default settings
+  }
 }
 ```
 
-> **Note:** Use absolute paths — relative paths are not resolved reliably by Claude Desktop's launcher. `PYTHONPATH` is required so `server.py`'s `from mcp_adf import ...` imports resolve when Claude Desktop launches the script directly (its own cwd isn't this folder).
+Use absolute paths. `PYTHONPATH` lets `server.py` import the `mcp_adf` package when the client launches it from another working directory.
 
-## Configure permissions in Claude Desktop
+### Where the config goes
 
-After adding the server to `claude_desktop_config.json` and restarting Claude Desktop, go to **Settings → Connectors → adf** and set:
+The server speaks standard MCP over stdio, so it works with any MCP client. The block above uses the common `mcpServers` format; place it in your client's config:
 
-| Setting | Value | Why |
-|---|---|---|
-| Read-only tools (`list_*`, `get_*`) | **Always Allow** | Can't mutate anything (`readOnlyHint=True`) — approving per-call adds friction with no safety benefit |
-| Write/delete tools (`create_*`, `update_*`, `rerun_*`, `rollback_*`, `back_*`, `forward_*`, `start_*`, `stop_*`, `cancel_*`) | **Ask every time** | Each surfaces a native approval dialog showing the tool's `reason` argument before it runs (see [Instructions](#instructions)) |
-| Capabilities → Generate memory from chat history | **Enabled** | Lets Claude carry diagnosis context (e.g. recurring failure patterns for a given pipeline) across sessions |
-| Tool access mode | **Tools already loaded** | |
+| Client | Config location |
+|---|---|
+| Claude Desktop | `claude_desktop_config.json` (Settings > Developer > Edit Config) |
+| Cursor | `~/.cursor/mcp.json` or `.cursor/mcp.json` in a project |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` |
+| Cline / Roo Code | MCP Servers panel > Configure |
+| VS Code (GitHub Copilot) | `.vscode/mcp.json`, using a top-level `"servers"` key instead of `"mcpServers"` |
+| Claude Code | `claude mcp add` or `.mcp.json` in a project |
 
-## Instructions
+Restart or reload the client after editing its config.
 
-The server ships its own instructions to Claude automatically (`mcp_adf/server.py`'s `_INSTRUCTIONS`, passed to the `Server(...)` constructor) — no manual copy-paste is needed for the MCP connection itself.
+> A packaged install (`uvx`, one command per platform) is in progress.
 
-If you're instead setting this up as a **Claude Desktop Project** (Projects → New Project), paste the same instructions into the project's instructions field so Claude follows the diagnose → propose → execute → verify workflow there too, and upload the team's SOP doc(s) into the project's context:
+## Configuration
+
+Set these in `.env` at the repository root:
+
+| Variable | Description |
+|---|---|
+| `ADF_TENANT_ID` | Microsoft Entra tenant ID |
+| `ADF_CLIENT_ID` | Service principal client ID |
+| `ADF_CLIENT_SECRET` | Service principal client secret |
+| `ADF_SUBSCRIPTION_ID` | Azure subscription ID |
+| `ADF_RESOURCE_GROUP` | Resource group that contains the factory |
+| `ADF_FACTORY_NAME` | Data Factory name |
+
+Never commit `.env`; it is gitignored.
+
+## Safety model
+
+| Control | What it does |
+|---|---|
+| Approval prompts | Every mutating tool carries MCP annotations (`readOnlyHint`, `destructiveHint`) and requires a `reason`, which clients show when asking you to approve. |
+| Fixed target | The factory, subscription and credentials come only from server configuration; a tool call cannot redirect them. |
+| Snapshots | Before any change, the current definition is stored in the gitignored `project/` folder. `back_*`, `forward_*` and `rollback_*` tools move through that history like git. |
+| Audit log | One JSON line per tool call (arguments, outcome, duration), never including credentials. |
+
+**Recommended tool permissions** in your client (for example Claude Desktop: Settings > Connectors; VS Code and Cursor: per-tool approval settings):
+
+| Tools | Setting |
+|---|---|
+| Read-only (`list_*`, `get_*`) | Always allow |
+| Mutating (`create_*`, `update_*`, `rerun_*`, `cancel_*`, `start_*`, `stop_*`, `rollback_*`, `back_*`, `forward_*`) | Ask every time |
+
+Credential expiry, permission errors and platform outages are reported to you and never "fixed" by the assistant.
+
+**Client instructions.** Paste the workflow instructions below into your client's custom or project instructions so the assistant follows the diagnose, propose, apply, verify workflow.
 
 <details>
 <summary><strong>Show instructions text</strong></summary>
@@ -161,9 +216,16 @@ conversation is not.
 
 </details>
 
-## Tools
+## Example prompts
 
-66 tools, grouped by resource type. **Type** marks whether a tool mutates anything: read-only tools are safe to Always Allow; mutating tools always require a `reason` argument and surface a native approval dialog (see [Configure permissions](#configure-permissions-in-claude-desktop)).
+- "Why did the `daily_sales_load` pipeline fail last night?"
+- "Show every failed run in the last 24 hours, grouped by error."
+- "The copy activity keeps timing out. Find the cause and propose a fix."
+- "Undo the change we just made to the `customers` dataset."
+
+## Tool reference
+
+66 tools, grouped by resource type. **Read-only** tools cannot change anything. **Mutating** tools require a `reason` argument and trigger an approval prompt in the client.
 
 <details open>
 <summary><strong>Pipelines</strong> (18 tools)</summary>
@@ -292,39 +354,34 @@ patches one key in/out, and writes the full set back, so siblings are never affe
 
 </details>
 
-## Structure
+## Project layout
 
 ```text
-mcp_adf/                         the MCP server package
-├── server.py                    MCP entrypoint, stdio transport, tool dispatch
-├── auth.py                      service-principal auth / ADF client construction
-├── audit.py                     audit-log writer (project/_logs/)
-├── tools/                       tool implementations, one module per ADF resource kind
-│   ├── _shared.py               shared helpers (client construction, wire-dict conversion, miscased-key checks)
-│   ├── _checkpoints.py          snapshot/rollback/back/forward engine, shared by every resource kind
-│   ├── pipelines.py             pipeline tools — list/get/create/update/rerun/cancel, snapshot/rollback/back/forward
-│   ├── triggers.py              trigger tools — list/get/start/stop/rerun/cancel, run history
-│   ├── linked_services.py       linked-service tools — list/get/update, snapshot/rollback/back/forward
-│   ├── datasets.py              dataset tools — list/get/update, snapshot/rollback/back/forward
-│   ├── data_flows.py            data-flow tools — get/update, snapshot/rollback/back/forward
-│   ├── global_parameters.py     global-parameter tools — list/get/update, snapshot/rollback/back/forward
-│   ├── integration_runtimes.py  integration-runtime tools — get status/start
-│   └── __init__.py              assembles TOOL_REGISTRY from the modules above
-├── schemas/                     MCP tool-schema definitions, mirroring tools/ by resource kind
-│   ├── pipelines.py             schema for pipeline tools
-│   ├── triggers.py              schema for trigger tools
-│   ├── linked_services.py       schema for linked-service tools
-│   ├── datasets.py              schema for dataset tools
-│   ├── data_flows.py            schema for data-flow tools
-│   ├── global_parameters.py     schema for global-parameter tools
-│   ├── integration_runtimes.py  schema for integration-runtime tools
-│   └── __init__.py              assembles the schema list server.py exposes via list_tools()
-│
-project/
-    ├── _snapshot/               pre-change pipeline/dataset/data-flow definitions, for rollback (gitignored, created at runtime)
-    └── _logs/                   audit log of tool calls, one dated folder per day (gitignored, created at runtime)
-
-.env                             real credentials (gitignored, never commit)
-.env.example                     template — copy to .env
-requirements.txt                 pinned dependencies
+mcp_adf/                  Azure Data Factory server
+├── server.py             entry point: stdio transport and tool dispatch
+├── auth.py               service principal authentication
+├── audit.py              audit log writer
+├── tools/                tool implementations, one module per resource type
+│   ├── _shared.py        client construction, wire-format conversion, input validation
+│   └── _checkpoints.py   snapshot, rollback, back and forward engine
+└── schemas/              MCP tool schemas, mirroring tools/
+project/                  runtime state, gitignored: _snapshot/ and _logs/
 ```
+
+## Roadmap
+
+- [x] Azure Data Factory: diagnosis, remediation and rollback across 7 resource types
+- [ ] Packaging with uv (`uvx` install), read-only mode, CI
+- [ ] Microsoft Fabric server
+- [ ] Databricks server
+- [ ] Optional guardrail using a local embedding model
+- [ ] PyPI release
+
+## Contributing
+
+Issues and pull requests are welcome. For a new platform or a large change, please open an issue first to discuss the design.
+
+
+## Security
+
+Please do not report security issues in public issues. Use GitHub's private vulnerability reporting (Security tab > Report a vulnerability).
