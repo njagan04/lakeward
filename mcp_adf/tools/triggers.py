@@ -4,7 +4,7 @@ from azure.core.exceptions import ResourceNotFoundError
 from azure.mgmt.datafactory.models import RunFilterParameters, TriggerResource
 
 from mcp_adf.tools._checkpoints import _ensure_baseline, _find_snapshot, _list_snapshots, _navigate, _push_snapshot
-from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_ist, _to_wire_dict
+from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict
 
 
 def create_trigger(
@@ -159,7 +159,6 @@ def get_trigger_run_history(
                 "status": r.status,
                 "message": r.message,
                 "timestamp": str(r.trigger_run_timestamp),
-                "timestamp_ist": _to_ist(r.trigger_run_timestamp),
             }
             for r in runs.value
             if r.trigger_name == trigger_name

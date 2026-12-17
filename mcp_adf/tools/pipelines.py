@@ -5,7 +5,7 @@ from azure.mgmt.datafactory import DataFactoryManagementClient
 from azure.mgmt.datafactory.models import PipelineResource, RunFilterParameters, RunQueryFilter
 
 from mcp_adf.tools._checkpoints import _ensure_baseline, _find_snapshot, _list_snapshots, _navigate, _push_snapshot
-from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_ist, _to_wire_dict
+from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict
 
 
 def list_pipelines(
@@ -296,9 +296,7 @@ def list_activity_runs(
                 "activity_type": a.activity_type,
                 "status": a.status,
                 "start": str(a.activity_run_start),
-                "start_ist": _to_ist(a.activity_run_start),
                 "end": str(a.activity_run_end),
-                "end_ist": _to_ist(a.activity_run_end),
                 "duration_in_ms": a.duration_in_ms,
             }
             for a in activities.value
@@ -380,9 +378,7 @@ def get_pipeline_run_history(
                 "run_id": r.run_id,
                 "status": r.status,
                 "start": str(r.run_start),
-                "start_ist": _to_ist(r.run_start),
                 "end": str(r.run_end),
-                "end_ist": _to_ist(r.run_end),
                 "triggered_by": {
                     "name": getattr(r.invoked_by, "name", None),
                     "type": getattr(r.invoked_by, "invoked_by_type", None),
@@ -414,9 +410,7 @@ def list_pipeline_runs(
                 "run_id": r.run_id,
                 "status": r.status,
                 "start": str(r.run_start),
-                "start_ist": _to_ist(r.run_start),
                 "end": str(r.run_end),
-                "end_ist": _to_ist(r.run_end),
                 "triggered_by": {
                     "name": getattr(r.invoked_by, "name", None),
                     "type": getattr(r.invoked_by, "invoked_by_type", None),
@@ -542,7 +536,6 @@ def get_activity_run_history(
             "last_error_source": data["last_error_source"],
             "last_activity_run_id": data["last_activity_run_id"],
             "last_failed_at": data["last_failed_at"],
-            "last_failed_at_ist": _to_ist(data["last_failed_at_dt"]),
         }
         for name, data in sorted(aggregated.items(), key=lambda x: -x[1]["failure_count"])
     ]
