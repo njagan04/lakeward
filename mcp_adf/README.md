@@ -27,8 +27,8 @@ Gives an MCP client operational access to one Azure Data Factory. Point it at a 
 Requires Python 3.11+ and a service principal with access to the factory (Reader to diagnose, Data Factory Contributor to apply changes).
 
 ```bash
-git clone https://github.com/njagan04/mcp-servers.git
-cd mcp-servers
+git clone https://github.com/lakeward-labs/lakeward.git
+cd lakeward
 python -m venv .venv
 .venv/Scripts/pip install -r requirements.txt   # macOS/Linux: .venv/bin/pip
 ```
@@ -39,9 +39,9 @@ Create `.env` in the repository root (see [Configuration](#configuration)), then
 {
   "mcpServers": {
     "adf": {
-      "command": "C:\\path\\to\\mcp-servers\\.venv\\Scripts\\python.exe",
-      "args": ["C:\\path\\to\\mcp-servers\\mcp_adf\\server.py"],
-      "env": { "PYTHONPATH": "C:\\path\\to\\mcp-servers" }
+      "command": "C:\\path\\to\\lakeward\\.venv\\Scripts\\python.exe",
+      "args": ["C:\\path\\to\\lakeward\\mcp_adf\\server.py"],
+      "env": { "PYTHONPATH": "C:\\path\\to\\lakeward" }
     }
   }
 }
