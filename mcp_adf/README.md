@@ -27,7 +27,7 @@ Gives an MCP client operational access to one Azure Data Factory. Point it at a 
 Requires Python 3.11+ and a service principal with access to the factory (Reader to diagnose, Data Factory Contributor to apply changes).
 
 ```bash
-git clone https://github.com/lakeward-labs/lakeward.git
+git clone https://github.com/njagan04/lakeward.git
 cd lakeward
 python -m venv .venv
 .venv/Scripts/pip install -r requirements.txt   # macOS/Linux: .venv/bin/pip
