@@ -32,7 +32,9 @@ _INSTRUCTIONS = Path(__file__).with_name("instructions.md").read_text(encoding="
 
 server = Server("adf", instructions=_INSTRUCTIONS)
 
-_TOOLS = list(schemas.TOOLS)
+# ADF_MCP_READ_ONLY=1 hides every mutating tool, for pointing the server at prod safely.
+_READ_ONLY = os.environ.get("ADF_MCP_READ_ONLY", "").lower() in ("1", "true", "yes")
+_TOOLS = [t for t in schemas.TOOLS if t.annotations.readOnlyHint or not _READ_ONLY]
 
 _TOOL_MAP = adf_tools.TOOL_REGISTRY
 _ANNOTATIONS = {t.name: t.annotations for t in _TOOLS}
@@ -60,7 +62,7 @@ def _log_call_best_effort(*args, **kwargs) -> None:
 @server.call_tool()
 async def call_tool(name: str, arguments: dict) -> CallToolResult:
     fn = _TOOL_MAP.get(name)
-    if fn is None:
+    if fn is None or name not in _ANNOTATIONS:
         raise ValueError(f"Unknown tool: {name}")
     loop = asyncio.get_running_loop()
     # Server config wins: a caller-supplied key must never redirect credentials or factory.
