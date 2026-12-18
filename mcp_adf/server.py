@@ -3,27 +3,25 @@ import json
 import os
 import sys
 import time
-from pathlib import Path
 
-from dotenv import load_dotenv
-from mcp.server import Server
-from mcp.server.stdio import stdio_server
-from mcp.types import CallToolResult, TextContent, Tool
+from dotenv import find_dotenv, load_dotenv
 
+# Before the mcp_adf imports: audit.STATE_DIR reads ADF_MCP_HOME at import time.
+# Env vars set by the MCP client win; a .env in the working directory fills the rest.
+load_dotenv(find_dotenv(usecwd=True))
 
-#Custom imports for ADF tools
-from mcp_adf import audit
-from mcp_adf import schemas
-from mcp_adf import tools as adf_tools
+from mcp.server import Server  # noqa: E402
+from mcp.server.stdio import stdio_server  # noqa: E402
+from mcp.types import CallToolResult, TextContent, Tool  # noqa: E402
 
-# Load .env from this package's own project root (one level up from mcp_adf/) so the
-# folder is self-contained and works when shipped/renamed/moved independently.
-load_dotenv(Path(__file__).parents[1] / ".env")
+from mcp_adf import audit, schemas  # noqa: E402
+from mcp_adf import tools as adf_tools  # noqa: E402
 
 _CREDS = {
-    "tenant_id": os.environ["ADF_TENANT_ID"],
-    "client_id": os.environ["ADF_CLIENT_ID"],
-    "client_secret": os.environ["ADF_CLIENT_SECRET"],
+    # Optional: without all three, auth falls back to DefaultAzureCredential.
+    "tenant_id": os.environ.get("ADF_TENANT_ID"),
+    "client_id": os.environ.get("ADF_CLIENT_ID"),
+    "client_secret": os.environ.get("ADF_CLIENT_SECRET"),
     "subscription_id": os.environ["ADF_SUBSCRIPTION_ID"],
     "resource_group": os.environ["ADF_RESOURCE_GROUP"],
     "factory_name": os.environ["ADF_FACTORY_NAME"],

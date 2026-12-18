@@ -5,15 +5,16 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
+from mcp_adf.audit import STATE_DIR
+
 # Rollback snapshots: content-addressed, like git. Each resource's definition content is
 # stored once per unique hash in "_blobs/<hash>.json"; an append-only "_index.jsonl" records
 # the ordered timeline of checkpoints (timestamp/reason/state_name/hash), so re-visiting
 # identical content (e.g. A -> B -> A) reuses the existing blob instead of duplicating it.
 # A per-resource "_cursor.json" tracks which checkpoint the live Azure resource currently
 # matches, independent of the index, so back_*/forward_* can move through history like
-# `git checkout` without ever rewriting the index. project/_snapshot/, sibling to mcp_adf/
-# under the project root (same placement convention as project/_logs/ in audit.py).
-_SNAPSHOT_DIR = Path(__file__).parents[2] / "project" / "_snapshot"
+# `git checkout` without ever rewriting the index. Stored under audit.STATE_DIR.
+_SNAPSHOT_DIR = STATE_DIR / "_snapshot"
 
 
 def _snapshot_dir(kind: str, factory_name: str, resource_name: str) -> Path:

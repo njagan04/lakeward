@@ -1,9 +1,12 @@
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-# project/_logs/, sibling to mcp_adf/ under the project root.
-_LOG_DIR = Path(__file__).parents[1] / "project" / "_logs"
+# Runtime state (audit logs, rollback snapshots) lives outside the package so it survives
+# reinstalls and works from site-packages. Override with ADF_MCP_HOME.
+STATE_DIR = Path(os.environ.get("ADF_MCP_HOME") or Path.home() / ".adf-mcp")
+_LOG_DIR = STATE_DIR / "_logs"
 
 
 def log_call(name: str, arguments: dict, *, mutating: bool, duration_ms: float,
