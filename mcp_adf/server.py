@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import time
+from pathlib import Path
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
@@ -25,11 +26,9 @@ _CREDS = {
     "factory_name": os.environ["ADF_FACTORY_NAME"],
 }
 
-_INSTRUCTIONS = """\
-This server exposes Azure Data Factory diagnostic and self-remediation tools.
-Full workflow guidance (tool-call economy, diagnose-before-fix, mutation approval,
-verification, rollback semantics) is provided in the project instructions — follow it.
-"""
+# Workflow guidance (diagnose -> propose -> execute -> verify -> undo), sent to the client
+# on connect so every user gets it without pasting project instructions.
+_INSTRUCTIONS = Path(__file__).with_name("instructions.md").read_text(encoding="utf-8")
 
 server = Server("adf", instructions=_INSTRUCTIONS)
 
@@ -95,5 +94,9 @@ async def run():
         await server.run(*streams, server.create_initialization_options())
 
 
-if __name__ == "__main__":
+def main() -> None:
     asyncio.run(run())
+
+
+if __name__ == "__main__":
+    main()
