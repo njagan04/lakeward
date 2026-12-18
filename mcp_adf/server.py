@@ -4,18 +4,16 @@ import os
 import sys
 import time
 
-from dotenv import find_dotenv, load_dotenv
+from mcp.server import Server
+from mcp.server.stdio import stdio_server
+from mcp.types import CallToolResult, TextContent, Tool
 
-# Before the mcp_adf imports: audit.STATE_DIR reads ADF_MCP_HOME at import time.
-# Env vars set by the MCP client win; a .env in the working directory fills the rest.
-load_dotenv(find_dotenv(usecwd=True))
+from mcp_adf import audit, schemas
+from mcp_adf import tools as adf_tools
 
-from mcp.server import Server  # noqa: E402
-from mcp.server.stdio import stdio_server  # noqa: E402
-from mcp.types import CallToolResult, TextContent, Tool  # noqa: E402
-
-from mcp_adf import audit, schemas  # noqa: E402
-from mcp_adf import tools as adf_tools  # noqa: E402
+_REQUIRED = ("ADF_SUBSCRIPTION_ID", "ADF_RESOURCE_GROUP", "ADF_FACTORY_NAME")
+if _missing := [k for k in _REQUIRED if not os.environ.get(k)]:
+    sys.exit(f"adf-mcp: missing required environment variables: {', '.join(_missing)}")
 
 _CREDS = {
     # Optional: without all three, auth falls back to DefaultAzureCredential.
