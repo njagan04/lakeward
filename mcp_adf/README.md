@@ -10,6 +10,7 @@ Gives an MCP client operational access to one Azure Data Factory. Point it at a 
 - [Quick start](#quick-start)
 - [Configuration](#configuration)
 - [Safety](#safety)
+- [Permissions](#permissions)
 - [Example prompts](#example-prompts)
 - [Tool reference](#tool-reference)
 - [Module layout](#module-layout)
@@ -24,7 +25,7 @@ Gives an MCP client operational access to one Azure Data Factory. Point it at a 
 
 ## Quick start
 
-Requires Python 3.11+ and a service principal with access to the factory (Reader to diagnose, Data Factory Contributor to apply changes).
+Requires Python 3.11+ and a service principal with access to the factory (see [Permissions](#permissions) for the roles it needs).
 
 ```bash
 git clone https://github.com/njagan04/lakeward.git
@@ -159,6 +160,52 @@ conversation is not.
 ```
 
 </details>
+
+## Permissions
+
+Grant the identity the server runs as the smallest role that covers what you use, scoped to the data factory (or its resource group). Permission names are from Microsoft's [Microsoft.DataFactory operations list](https://learn.microsoft.com/en-us/azure/role-based-access-control/permissions/analytics).
+
+| Use | Smallest role |
+|---|---|
+| Read-only (diagnose, with `ADF_MCP_READ_ONLY=1`) | The custom role below, or [Reader](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/general#reader) |
+| Full use (apply fixes, rerun, roll back) | [Data Factory Contributor](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/analytics#data-factory-contributor) (`Microsoft.DataFactory/factories/*`) |
+
+**What each group of tools needs** (all under `Microsoft.DataFactory/factories/`):
+
+| Tools | Permissions |
+|---|---|
+| `list_*`, `get_*` definitions, `get_pipeline_run_status`, `get_integration_runtime_status` | `<kind>/read`, `pipelineruns/read`, `integrationruntimes/getstatus/read` |
+| `get_pipeline_run_history`, `list_pipeline_runs`, `get_activity_run_history`, `get_activity_run_error` | `querypipelineruns/action` |
+| `list_activity_runs`, `get_activity_run_io` | `pipelineruns/queryactivityruns/action` |
+| `get_trigger_run_history` | `querytriggerruns/action` |
+| `create_*`, `update_*_definition` | `<kind>/read`, `<kind>/write` |
+| `rollback_*`, `back_*`, `forward_*` | `<kind>/write`, and `<kind>/delete` when the target predates the resource |
+| `rerun_pipeline` · `cancel_pipeline_run` | `pipelines/createrun/action` · `pipelineruns/cancel/action` |
+| `start_trigger`, `stop_trigger` | `triggers/start/action`, `triggers/stop/action` |
+| `rerun_trigger_run`, `cancel_trigger_run` | `triggers/triggerruns/rerun/action`, `triggers/triggerruns/cancel/action` |
+| `start_integration_runtime` | `integrationruntimes/start/action` |
+| `list_*_snapshots` | none (local files only) |
+
+`<kind>` is `pipelines`, `triggers`, `datasets`, `linkedServices`, `dataflows` or `globalParameters`.
+
+**Reader and run history.** Microsoft's [roles guide](https://learn.microsoft.com/en-us/azure/data-factory/concepts-roles-permissions) says Reader is enough to view and monitor a factory. Strictly, though, the run queries are `/action` permissions, which Reader's `*/read` does not list. If the run-history tools return an authorization error under Reader, use this custom role. It is read-only, and every read tool works with it:
+
+```json
+{
+  "Name": "Lakeward ADF Reader",
+  "Description": "Read a data factory and query its runs. No changes.",
+  "Actions": [
+    "*/read",
+    "Microsoft.DataFactory/factories/querypipelineruns/action",
+    "Microsoft.DataFactory/factories/pipelineruns/queryactivityruns/action",
+    "Microsoft.DataFactory/factories/querytriggerruns/action"
+  ],
+  "NotActions": [],
+  "AssignableScopes": ["/subscriptions/<subscription-id>"]
+}
+```
+
+Create it with `az role definition create --role-definition @lakeward-adf-reader.json`, then assign it on the factory.
 
 ## Example prompts
 
