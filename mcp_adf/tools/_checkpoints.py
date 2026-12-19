@@ -56,7 +56,16 @@ def _write_blob(kind: str, factory_name: str, resource_name: str, definition: di
 def _read_blob(kind: str, factory_name: str, resource_name: str, digest: str | None) -> dict | None:
     if digest is None:
         return None
-    return json.loads((_blob_dir(kind, factory_name, resource_name) / f"{digest}.json").read_text())
+    path = _blob_dir(kind, factory_name, resource_name) / f"{digest}.json"
+    definition = json.loads(path.read_text())
+    # A blob is named after its content hash: if they no longer match, the file was edited
+    # or corrupted on disk, and restoring it would push the wrong definition to Azure.
+    if _hash_definition(definition) != digest:
+        raise ValueError(
+            f"Snapshot file {path} does not match its hash {digest}: it was changed on disk. "
+            "Nothing was restored."
+        )
+    return definition
 
 
 def _index_path(kind: str, factory_name: str, resource_name: str) -> Path:
