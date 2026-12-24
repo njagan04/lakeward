@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import mock
 
-from mcp_adf.tools import _checkpoints as cp
+from mcp_adf.tools import _versioned, _checkpoints as cp
 from mcp_adf.tools import triggers
 
 DEFINITION = {"type": "ScheduleTrigger", "pipelines": [],
@@ -23,14 +23,16 @@ class TriggerStateTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         for patcher in (mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name)),
-                        mock.patch.object(triggers, "_client")):
+                        mock.patch.object(triggers, "_client"),
+                        # the shared history tools call the same client
+                        mock.patch.object(_versioned, "_client", new_callable=lambda: triggers._client)):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.client = triggers._client.return_value
 
     def test_start_then_update_records_no_outside_edit(self):
         # Created (stored as Stopped), then started outside any edit.
-        cp._push_snapshot("trigger", "f1", "nightly", definition=triggers._stateless(
+        cp._push_snapshot("trigger", "f1", "nightly", definition=triggers._KIND.stored(
             {**DEFINITION, "runtimeState": "Stopped"}), reason="t", state_name="created")
         self.client.triggers.get.return_value = resource(DEFINITION, "Started")
         changed = {**DEFINITION, "typeProperties": {"recurrence": {**DEFINITION["typeProperties"]["recurrence"],
@@ -52,8 +54,8 @@ class TriggerStateTest(unittest.TestCase):
             self.assertEqual(result, {"name": "nightly", "reason": "r", "runtime_state": state})
 
     def test_snapshots_never_hold_runtime_state(self):
-        self.assertNotIn("runtimeState", triggers._stateless({**DEFINITION, "runtimeState": "Started"}))
-        self.assertIsNone(triggers._stateless(None))
+        self.assertNotIn("runtimeState", triggers._KIND.stored({**DEFINITION, "runtimeState": "Started"}))
+        self.assertIsNone(triggers._KIND.stored(None))
 
 
 if __name__ == "__main__":
