@@ -3,13 +3,7 @@ from mcp.types import Tool, ToolAnnotations
 TOOLS = [
     Tool(
         name="create_trigger",
-        description=(
-            "Creates a brand-new trigger (e.g. a ScheduleTrigger). Fails with an explicit error if a "
-            "trigger with this name already exists — use update_trigger_definition to modify an existing "
-            "one instead. Created in a Stopped state, same as ADF Studio's default — call start_trigger "
-            "separately once you've verified it. Pushes a \"did not exist\" marker onto this trigger's "
-            "history stack, so rollback_trigger_definition can undo the creation (delete it) later."
-        ),
+        description="Create a new trigger; fails if the name exists (use update_trigger_definition). `definition` is the shape get_trigger returns. Undo with rollback_trigger_definition to \"before-creation\". Created Stopped: call start_trigger once verified.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -45,14 +39,7 @@ TOOLS = [
     ),
     Tool(
         name="update_trigger_definition",
-        description=(
-            "Overwrites a trigger's full definition (e.g. to correct a wrong schedule/recurrence). "
-            "`definition` must be get_trigger's raw definition with edits applied. The pre-change "
-            "definition is pushed onto this trigger's named history stack automatically, so "
-            "rollback_trigger_definition can jump back to it later by name (see list_trigger_snapshots). "
-            "Does not change the trigger's Started/Stopped runtime state — use start_trigger/stop_trigger "
-            "for that."
-        ),
+        description="Replace the trigger's full definition with `definition` (get_trigger's output with your edits; there is no partial patch). Snapshots the current state first; undo with back_trigger_definition. Doesn't start or stop it (use start_trigger/stop_trigger).",
         inputSchema={
             "type": "object",
             "properties": {
@@ -90,13 +77,7 @@ TOOLS = [
     ),
     Tool(
         name="rollback_trigger_definition",
-        description=(
-            "Jumps directly to a specific named state from list_trigger_snapshots, wherever it sits in "
-            "history — nothing is ever deleted. For simple one-step undo/redo without needing a "
-            "state_name, use back_trigger_definition / forward_trigger_definition instead. If the target "
-            "state predates the trigger's creation, this returns requires_confirmation instead of "
-            "deleting — ask the human, then re-call with confirm_delete=true."
-        ),
+        description="Restore a named state from list_trigger_snapshots. Use back_/forward_trigger_definition for one-step undo/redo. If the state predates the trigger's creation, returns requires_confirmation (it would delete it): ask the human, then call again with confirm_delete=true.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -212,11 +193,7 @@ TOOLS = [
     ),
     Tool(
         name="get_trigger_run_history",
-        description=(
-            "Trigger-run history for a specific trigger — distinct from pipeline-run history. "
-            "Needed for tumbling-window and event triggers, where the trigger run itself (not the "
-            "pipeline run it invokes) is the unit that can fail, be rerun, or be cancelled."
-        ),
+        description="Runs of one trigger (not of the pipelines it starts). Needed for tumbling-window and event triggers, where the trigger run itself can fail, be rerun or cancelled.",
         inputSchema={
             "type": "object",
             "properties": {

@@ -4,17 +4,16 @@ from azure.core.exceptions import ResourceNotFoundError
 from azure.mgmt.datafactory import DataFactoryManagementClient
 from azure.mgmt.datafactory.models import PipelineResource, RunFilterParameters, RunQueryFilter
 
-from mcp_adf.tools._checkpoints import _ensure_baseline, _find_snapshot, _list_snapshots, _navigate, _push_snapshot
-from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict
+from mcp_adf.tools._checkpoints import _ensure_baseline, _record_drift, _find_snapshot, _list_snapshots, _navigate, _push_snapshot
+from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict, _live, _all_runs
 
 
 def list_pipelines(
     factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
 ) -> dict:
     """List all pipeline names in the data factory."""
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     pipelines = client.pipelines.list_by_factory(resource_group, factory_name)
     return {"pipelines": [p.name for p in pipelines]}
 
@@ -22,7 +21,6 @@ def list_pipelines(
 def create_pipeline(
     pipeline_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     definition: dict,
     reason: str,
     state_name: str | None = None,
@@ -43,7 +41,7 @@ def create_pipeline(
         key is present, its contents are used and the wrapper (including its own "name")
         is discarded. `pipeline_name` is always what determines the actual name created.
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
 
     try:
         client.pipelines.get(resource_group, factory_name, pipeline_name)
@@ -94,10 +92,11 @@ def _get_failed_activities_for_run(
         last_updated_after=window_start,
         last_updated_before=window_end,
     )
-    activities = client.activity_runs.query_by_pipeline_run(
-        resource_group, factory_name, run_id, activity_filter
+    activities = _all_runs(
+        lambda p: client.activity_runs.query_by_pipeline_run(resource_group, factory_name, run_id, p),
+        activity_filter, "ActivityRunStart",
     )
-    return [a for a in activities.value if a.status == "Failed"]
+    return [a for a in activities if a.status == "Failed"]
 
 
 def _follow_single_chain(
@@ -228,10 +227,15 @@ def _resolve_nested_failure(
     }
 
 
+def _to_utc(timestamp: str) -> datetime:
+    """ISO timestamp as UTC: an offset (+05:30, Z) is converted; no offset means UTC."""
+    ts = datetime.fromisoformat(timestamp)
+    return ts.astimezone(timezone.utc) if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+
+
 def get_activity_run_error(
     pipeline_name: str, factory_name: str, event_timestamp: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
 ) -> dict:
     """
     Resolves run_id from pipeline_name + event_timestamp, then recursively follows
@@ -241,9 +245,9 @@ def get_activity_run_error(
     Returns the full execution path so the classifier and investigator see the real
     root cause, not just "Execute Pipeline activity failed."
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
 
-    ts = datetime.fromisoformat(event_timestamp).replace(tzinfo=timezone.utc)
+    ts = _to_utc(event_timestamp)
     window_start = ts - timedelta(minutes=5)
     window_end = ts + timedelta(minutes=30)
 
@@ -252,8 +256,8 @@ def get_activity_run_error(
         last_updated_before=window_end,
         filters=[RunQueryFilter(operand="PipelineName", operator="Equals", values=[pipeline_name])],
     )
-    runs = client.pipeline_runs.query_by_factory(resource_group, factory_name, run_filter)
-    failed_runs = [r for r in runs.value if r.status == "Failed"]
+    runs = _all_runs(lambda p: client.pipeline_runs.query_by_factory(resource_group, factory_name, p), run_filter, "RunStart")
+    failed_runs = [r for r in runs if r.status == "Failed"]
     if not failed_runs:
         return {"error": "no_failed_run_found"}
 
@@ -269,7 +273,6 @@ def get_activity_run_error(
 def list_activity_runs(
     run_id: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     days: int = 30,
 ) -> dict:
     """
@@ -280,13 +283,16 @@ def list_activity_runs(
     get_activity_run_io with a specific activity_run_id from this list to see full
     input/output for just the activities that matter.
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     now = datetime.now(timezone.utc)
     activity_filter = RunFilterParameters(
         last_updated_after=now - timedelta(days=days),
         last_updated_before=now,
     )
-    activities = client.activity_runs.query_by_pipeline_run(resource_group, factory_name, run_id, activity_filter)
+    activities = _all_runs(
+        lambda p: client.activity_runs.query_by_pipeline_run(resource_group, factory_name, run_id, p),
+        activity_filter, "ActivityRunStart",
+    )
     return {
         "run_id": run_id,
         "activities": [
@@ -299,7 +305,7 @@ def list_activity_runs(
                 "end": str(a.activity_run_end),
                 "duration_in_ms": a.duration_in_ms,
             }
-            for a in activities.value
+            for a in activities
         ],
     }
 
@@ -307,7 +313,6 @@ def list_activity_runs(
 def get_activity_run_io(
     activity_run_id: str, run_id: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     days: int = 30,
 ) -> dict:
     """
@@ -325,14 +330,17 @@ def get_activity_run_io(
     `activity_run_id`. Both ids are already surfaced by get_activity_run_error's
     leaf/execution_path, so this is a natural follow-up call, not a fresh lookup.
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     now = datetime.now(timezone.utc)
     activity_filter = RunFilterParameters(
         last_updated_after=now - timedelta(days=days),
         last_updated_before=now,
     )
-    activities = client.activity_runs.query_by_pipeline_run(resource_group, factory_name, run_id, activity_filter)
-    for a in activities.value:
+    activities = _all_runs(
+        lambda p: client.activity_runs.query_by_pipeline_run(resource_group, factory_name, run_id, p),
+        activity_filter, "ActivityRunStart",
+    )
+    for a in activities:
         if a.activity_run_id == activity_run_id:
             return {
                 "activity_run_id": activity_run_id,
@@ -349,10 +357,9 @@ def get_activity_run_io(
 def get_pipeline_run_status(
     run_id: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
 ) -> dict:
     """Freshness check before executing an approved rerun."""
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     run = client.pipeline_runs.get(resource_group, factory_name, run_id)
     return {"run_id": run_id, "status": run.status, "message": run.message}
 
@@ -360,18 +367,17 @@ def get_pipeline_run_status(
 def get_pipeline_run_history(
     pipeline_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     days: int = 7,
 ) -> dict:
     """Evidence loop — recent run patterns for a pipeline."""
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     now = datetime.now(timezone.utc)
     run_filter = RunFilterParameters(
         last_updated_after=now - timedelta(days=days),
         last_updated_before=now,
         filters=[RunQueryFilter(operand="PipelineName", operator="Equals", values=[pipeline_name])],
     )
-    runs = client.pipeline_runs.query_by_factory(resource_group, factory_name, run_filter)
+    runs = _all_runs(lambda p: client.pipeline_runs.query_by_factory(resource_group, factory_name, p), run_filter, "RunStart")
     return {
         "runs": [
             {
@@ -384,7 +390,7 @@ def get_pipeline_run_history(
                     "type": getattr(r.invoked_by, "invoked_by_type", None),
                 } if r.invoked_by else None,
             }
-            for r in runs.value
+            for r in runs
         ]
     }
 
@@ -392,17 +398,16 @@ def get_pipeline_run_history(
 def list_pipeline_runs(
     factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     hours: int = 24,
 ) -> dict:
     """Factory-wide run sweep — every pipeline's runs in the window, like ADF Studio's Monitor tab."""
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     now = datetime.now(timezone.utc)
     run_filter = RunFilterParameters(
         last_updated_after=now - timedelta(hours=hours),
         last_updated_before=now,
     )
-    runs = client.pipeline_runs.query_by_factory(resource_group, factory_name, run_filter)
+    runs = _all_runs(lambda p: client.pipeline_runs.query_by_factory(resource_group, factory_name, p), run_filter, "RunStart")
     return {
         "runs": [
             {
@@ -416,7 +421,7 @@ def list_pipeline_runs(
                     "type": getattr(r.invoked_by, "invoked_by_type", None),
                 } if r.invoked_by else None,
             }
-            for r in runs.value
+            for r in runs
         ]
     }
 
@@ -424,14 +429,13 @@ def list_pipeline_runs(
 def get_pipeline_definition(
     pipeline_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
 ) -> dict:
     """
     Evidence loop — pipeline structure with activity types and ExecutePipeline references only.
     For a failing activity's timeout policy, dataset/linked-service references, or query —
     the fields that usually explain WHY it failed — use get_pipeline_definition_raw instead.
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     pipeline = client.pipelines.get(resource_group, factory_name, pipeline_name)
     if pipeline is None:
         return {"name": pipeline_name, "activities": []}
@@ -454,7 +458,6 @@ def get_pipeline_definition(
 def get_activity_run_history(
     pipeline_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     days: int = 7,
 ) -> dict:
     """
@@ -475,7 +478,7 @@ def get_activity_run_history(
         ]
       }
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     now = datetime.now(timezone.utc)
     window_start = now - timedelta(days=days)
     window_end = now
@@ -485,8 +488,8 @@ def get_activity_run_history(
         last_updated_before=window_end,
         filters=[RunQueryFilter(operand="PipelineName", operator="Equals", values=[pipeline_name])],
     )
-    runs = client.pipeline_runs.query_by_factory(resource_group, factory_name, run_filter)
-    failed_runs = [r for r in runs.value if r.status == "Failed"][:5]  # cap at 5 most recent
+    runs = _all_runs(lambda p: client.pipeline_runs.query_by_factory(resource_group, factory_name, p), run_filter, "RunStart")
+    failed_runs = [r for r in runs if r.status == "Failed"][:5]  # 5 most recent (runs are newest first)
 
     # Aggregate: activity_name → {failure_count, last_error_code, last_failed_at}
     aggregated: dict[str, dict] = {}
@@ -551,7 +554,6 @@ def get_activity_run_history(
 def get_pipeline_definition_raw(
     pipeline_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
 ) -> dict:
     """
     Full pipeline definition — every activity's typeProperties (dataset/linked-service
@@ -564,7 +566,7 @@ def get_pipeline_definition_raw(
     WHY it failed. Also the editable structure to feed back into update_pipeline_definition
     (with your modifications applied) once a fix is decided.
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     pipeline = client.pipelines.get(resource_group, factory_name, pipeline_name)
     return _to_wire_dict(pipeline)
 
@@ -572,7 +574,6 @@ def get_pipeline_definition_raw(
 def update_pipeline_definition(
     pipeline_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     definition: dict,
     reason: str,
     change_summary: str,
@@ -590,7 +591,7 @@ def update_pipeline_definition(
     `definition` should be get_pipeline_definition_raw's output with your edits applied
     (e.g. a new Wait activity inserted with dependsOn rewired to the correct predecessor).
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     current = client.pipelines.get(resource_group, factory_name, pipeline_name)
     _ensure_baseline("pipeline", factory_name, pipeline_name, _to_wire_dict(current), reason)
 
@@ -621,7 +622,6 @@ def update_pipeline_definition(
 def list_pipeline_snapshots(
     pipeline_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
 ) -> dict:
     """
     Lists every named checkpoint saved for this pipeline (state_name, timestamp, reason,
@@ -634,7 +634,6 @@ def list_pipeline_snapshots(
 def rollback_pipeline_definition(
     pipeline_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     reason: str,
     state_name: str,
     confirm_delete: bool = False,
@@ -649,11 +648,12 @@ def rollback_pipeline_definition(
     the live pipeline — this returns {"requires_confirmation": true} instead of deleting;
     call again with confirm_delete=true only after the human has agreed to that.
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
 
     target = _find_snapshot("pipeline", factory_name, pipeline_name, state_name)
     if target is None:
         return {"error": "state_not_found", "pipeline_name": pipeline_name, "state_name": state_name}
+    _record_drift("pipeline", factory_name, pipeline_name, _live(lambda: client.pipelines.get(resource_group, factory_name, pipeline_name)))
 
     if target["action"] == "create":
         if not confirm_delete:
@@ -694,9 +694,9 @@ def rollback_pipeline_definition(
 
 def _pipeline_navigate(
     pipeline_name: str, factory_name: str, subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str, reason: str, direction: str, confirm_delete: bool,
+    reason: str, direction: str, confirm_delete: bool,
 ) -> dict:
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
 
     def apply(definition: dict) -> dict | None:
         error = _reject_if_dropped_fields(definition, PipelineResource, "pipeline")
@@ -712,6 +712,7 @@ def _pipeline_navigate(
     return _navigate(
         "pipeline", factory_name, pipeline_name, "pipeline_name", direction, reason, confirm_delete,
         delete_fn=lambda: client.pipelines.delete(resource_group, factory_name, pipeline_name),
+        live_fn=lambda: _live(lambda: client.pipelines.get(resource_group, factory_name, pipeline_name)),
         apply_fn=apply,
     )
 
@@ -719,7 +720,6 @@ def _pipeline_navigate(
 def back_pipeline_definition(
     pipeline_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     reason: str,
     confirm_delete: bool = False,
 ) -> dict:
@@ -736,14 +736,13 @@ def back_pipeline_definition(
     """
     return _pipeline_navigate(
         pipeline_name, factory_name, subscription_id, resource_group,
-        tenant_id, client_id, client_secret, reason, "back", confirm_delete,
+        reason, "back", confirm_delete,
     )
 
 
 def forward_pipeline_definition(
     pipeline_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     reason: str,
     confirm_delete: bool = False,
 ) -> dict:
@@ -755,21 +754,20 @@ def forward_pipeline_definition(
     """
     return _pipeline_navigate(
         pipeline_name, factory_name, subscription_id, resource_group,
-        tenant_id, client_id, client_secret, reason, "forward", confirm_delete,
+        reason, "forward", confirm_delete,
     )
 
 
 def cancel_pipeline_run(
     run_id: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     reason: str,
 ) -> dict:
     """
     Cancels a running (or hung) pipeline run. Needed before retrying a fix if a prior
     rerun_pipeline call is stuck rather than cleanly failed — otherwise runs pile up.
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     client.pipeline_runs.cancel(resource_group, factory_name, run_id, is_recursive=True)
     return {"run_id": run_id, "cancelled": True, "reason": reason}
 
@@ -777,12 +775,11 @@ def cancel_pipeline_run(
 def rerun_pipeline(
     pipeline_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     reason: str,
     parameters: dict | None = None,
 ) -> dict:
     """Triggers a new run of the pipeline, optionally with override parameters."""
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     run = client.pipelines.create_run(
         resource_group, factory_name, pipeline_name,
         parameters=parameters or {},

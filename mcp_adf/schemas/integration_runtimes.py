@@ -18,11 +18,7 @@ TOOLS = [
     ),
     Tool(
         name="start_integration_runtime",
-        description=(
-            "Starts a stopped Azure-SSIS (managed) integration runtime. Does NOT work on self-hosted IRs "
-            "(no remote-start API exists for those — restarting a self-hosted IR's on-prem service is human-only). "
-            "Only call this after get_integration_runtime_status confirms the IR is a managed type and is Stopped."
-        ),
+        description="Start a stopped Azure-SSIS (managed) integration runtime. Not for self-hosted IRs (no remote start). Check get_integration_runtime_status first.",
         inputSchema={
             "type": "object",
             "properties": {

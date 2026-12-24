@@ -1,17 +1,16 @@
 from azure.core.exceptions import ResourceNotFoundError
 from azure.mgmt.datafactory.models import DataFlowResource
 
-from mcp_adf.tools._checkpoints import _ensure_baseline, _find_snapshot, _list_snapshots, _navigate, _push_snapshot
-from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict
+from mcp_adf.tools._checkpoints import _ensure_baseline, _record_drift, _find_snapshot, _list_snapshots, _navigate, _push_snapshot
+from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict, _live
 
 
 def list_data_flows(
     factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
 ) -> dict:
     """Factory-wide data flow sweep — name and type (e.g. MappingDataFlow) for each."""
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     data_flows = client.data_flows.list_by_factory(resource_group, factory_name)
     return {
         "data_flows": [
@@ -27,7 +26,6 @@ def list_data_flows(
 def create_data_flow(
     data_flow_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     definition: dict,
     reason: str,
     state_name: str | None = None,
@@ -47,7 +45,7 @@ def create_data_flow(
         key is present, its contents are used and the wrapper (including its own "name")
         is discarded. `data_flow_name` is always what determines the actual name created.
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
 
     try:
         client.data_flows.get(resource_group, factory_name, data_flow_name)
@@ -88,7 +86,6 @@ def create_data_flow(
 def get_data_flow_definition(
     data_flow_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
 ) -> dict:
     """
     Full Mapping Data Flow definition (sources, sinks, transformation script). Pipeline
@@ -97,7 +94,7 @@ def get_data_flow_definition(
     transformation graph itself. Feed the returned dict back into
     update_data_flow_definition (with edits applied) to apply a fix.
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     data_flow = client.data_flows.get(resource_group, factory_name, data_flow_name)
     return _to_wire_dict(data_flow)
 
@@ -105,7 +102,6 @@ def get_data_flow_definition(
 def update_data_flow_definition(
     data_flow_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     definition: dict,
     reason: str,
     change_summary: str,
@@ -118,7 +114,7 @@ def update_data_flow_definition(
     update_pipeline_definition for the full history design. `definition` should be
     get_data_flow_definition's output with edits applied.
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     current = client.data_flows.get(resource_group, factory_name, data_flow_name)
     _ensure_baseline("dataflow", factory_name, data_flow_name, _to_wire_dict(current), reason)
 
@@ -149,7 +145,6 @@ def update_data_flow_definition(
 def list_data_flow_snapshots(
     data_flow_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
 ) -> dict:
     """Lists every named checkpoint saved for this data flow, oldest first."""
     return {"data_flow_name": data_flow_name, "states": _list_snapshots("dataflow", factory_name, data_flow_name)}
@@ -158,7 +153,6 @@ def list_data_flow_snapshots(
 def rollback_data_flow_definition(
     data_flow_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     reason: str,
     state_name: str,
     confirm_delete: bool = False,
@@ -173,11 +167,12 @@ def rollback_data_flow_definition(
     DELETING it — this returns {"requires_confirmation": true} instead of deleting; call
     again with confirm_delete=true only after the human has agreed to that.
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
 
     target = _find_snapshot("dataflow", factory_name, data_flow_name, state_name)
     if target is None:
         return {"error": "state_not_found", "data_flow_name": data_flow_name, "state_name": state_name}
+    _record_drift("dataflow", factory_name, data_flow_name, _live(lambda: client.data_flows.get(resource_group, factory_name, data_flow_name)))
 
     if target["action"] == "create":
         if not confirm_delete:
@@ -218,9 +213,9 @@ def rollback_data_flow_definition(
 
 def _data_flow_navigate(
     data_flow_name: str, factory_name: str, subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str, reason: str, direction: str, confirm_delete: bool,
+    reason: str, direction: str, confirm_delete: bool,
 ) -> dict:
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
 
     def apply(definition: dict) -> dict | None:
         error = _reject_if_dropped_fields({"properties": definition}, DataFlowResource, "data flow")
@@ -236,6 +231,7 @@ def _data_flow_navigate(
     return _navigate(
         "dataflow", factory_name, data_flow_name, "data_flow_name", direction, reason, confirm_delete,
         delete_fn=lambda: client.data_flows.delete(resource_group, factory_name, data_flow_name),
+        live_fn=lambda: _live(lambda: client.data_flows.get(resource_group, factory_name, data_flow_name)),
         apply_fn=apply,
     )
 
@@ -243,28 +239,26 @@ def _data_flow_navigate(
 def back_data_flow_definition(
     data_flow_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     reason: str,
     confirm_delete: bool = False,
 ) -> dict:
     """Steps one checkpoint back through this data flow's history — see back_pipeline_definition."""
     return _data_flow_navigate(
         data_flow_name, factory_name, subscription_id, resource_group,
-        tenant_id, client_id, client_secret, reason, "back", confirm_delete,
+        reason, "back", confirm_delete,
     )
 
 
 def forward_data_flow_definition(
     data_flow_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     reason: str,
     confirm_delete: bool = False,
 ) -> dict:
     """Steps one checkpoint forward through this data flow's history — see forward_pipeline_definition."""
     return _data_flow_navigate(
         data_flow_name, factory_name, subscription_id, resource_group,
-        tenant_id, client_id, client_secret, reason, "forward", confirm_delete,
+        reason, "forward", confirm_delete,
     )
 
 

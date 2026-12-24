@@ -1,0 +1,135 @@
+"""Factory discovery and per-call target resolution (subscription, resource group, factory)."""
+import json
+import os
+import re
+import urllib.request
+from pathlib import Path
+
+from azure.core.exceptions import HttpResponseError
+
+from mcp_adf.auth import get_credential
+from mcp_adf.tools._shared import _client
+
+_ARM = "https://management.azure.com"
+
+
+def _subscriptions() -> list[str]:
+    """Enabled subscriptions the login can see (one ARM call, paged)."""
+    token = get_credential().get_token(f"{_ARM}/.default").token
+    url, subs = f"{_ARM}/subscriptions?api-version=2022-12-01", []
+    while url:
+        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            body = json.load(resp)
+        subs += [s["subscriptionId"] for s in body.get("value", []) if s.get("state") == "Enabled"]
+        url = body.get("nextLink")
+    return subs
+
+
+def default_subscription() -> str | None:
+    """AZURE_SUBSCRIPTION_ID, else the az CLI's default subscription, else None."""
+    if sub := os.environ.get("AZURE_SUBSCRIPTION_ID"):
+        return sub
+    try:  # az writes this file with a UTF-8 BOM
+        profile = json.loads((Path.home() / ".azure" / "azureProfile.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    return next((s["id"] for s in profile.get("subscriptions", []) if s.get("isDefault")), None)
+
+
+def _factories_in(subscription_id: str) -> list[dict]:
+    client = _client(subscription_id)
+    return [
+        {
+            "factory_name": f.name,
+            "resource_group": f.id.split("/")[4],
+            "subscription_id": subscription_id,
+            "location": f.location,
+        }
+        for f in client.factories.list()
+    ]
+
+
+def list_factories(subscription_id: str | None = None, **_) -> dict:
+    """Every factory the login can see, in one subscription or across all of them."""
+    factories, skipped = [], []
+    for sub in [subscription_id] if subscription_id else _subscriptions():
+        try:
+            factories += _factories_in(sub)
+        except HttpResponseError as exc:  # no access to one subscription must not hide the rest
+            skipped.append({"subscription_id": sub, "error": exc.message})
+    return {"factories": factories, **({"skipped_subscriptions": skipped} if skipped else {})}
+
+
+# Factories already found: (name, subscription searched first, only) -> (subscription, resource
+# group). Only hits are kept, so a factory created later, or one hidden by a brief ARM error,
+# is found on the next call instead of staying "not found" until a restart.
+_FOUND: dict[tuple[str, str | None, bool], tuple[str, str]] = {}
+
+
+def _locate(factory_name: str, subscription_id: str | None, *, only: bool = False) -> tuple[str, str] | None:
+    """(subscription_id, resource_group) of a factory. Looks in `subscription_id` first, then
+    in every other subscription the login can see, unless `only` is set."""
+    key = (factory_name.lower(), subscription_id, only)
+    if key in _FOUND:
+        return _FOUND[key]
+    subs = [subscription_id] if subscription_id else []
+    others = [] if only else [s for s in _subscriptions() if s not in subs]
+    for sub in subs + others:
+        try:
+            for f in _factories_in(sub):
+                if f["factory_name"].lower() == factory_name.lower():
+                    _FOUND[key] = (sub, f["resource_group"])
+                    return _FOUND[key]
+        except HttpResponseError:
+            continue
+    return None
+
+
+class TargetError(ValueError):
+    """The call does not say which factory to use, or the factory can't be found."""
+
+
+# Azure naming rules. Checked before a name reaches the API or the snapshot folder.
+_NAME_RULES = {
+    "factory_name": re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{1,61}[A-Za-z0-9])"),
+    "resource_group": re.compile(r"[-\w.()]{0,89}[-\w()]"),
+    "subscription_id": re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"),
+}
+
+
+def _validated(target: dict) -> dict:
+    for key, rule in _NAME_RULES.items():
+        if not rule.fullmatch(target[key]):
+            raise TargetError(f"Invalid {key}: {target[key]!r}")
+    return target
+
+
+def resolve_target(arguments: dict) -> dict:
+    """
+    factory: argument, else ADF_FACTORY_NAME.
+    subscription: argument, else AZURE_SUBSCRIPTION_ID / az CLI default, else found by search.
+    resource group: argument, else ADF_RESOURCE_GROUP when the factory also came from env,
+    else looked up from the factory (ADF factory names are globally unique).
+    """
+    factory = arguments.get("factory_name") or os.environ.get("ADF_FACTORY_NAME")
+    if not factory:
+        raise TargetError("No factory given. Call list_factories, then pass factory_name.")
+    if not _NAME_RULES["factory_name"].fullmatch(factory):
+        raise TargetError(f"Invalid factory_name: {factory!r}")
+    explicit_sub = arguments.get("subscription_id")
+    sub = explicit_sub or default_subscription()
+    rg = arguments.get("resource_group")
+    if not rg and not arguments.get("factory_name"):
+        rg = os.environ.get("ADF_RESOURCE_GROUP")
+    if not (explicit_sub and rg):
+        # Only a subscription the call names is trusted as is. A default one (env or az CLI)
+        # is just where the search starts, even when the call names the resource group: the
+        # factory's own subscription wins. An explicit subscription is searched alone. Found
+        # factories are remembered, so this costs ARM calls only the first time.
+        found = _locate(factory, sub, only=bool(explicit_sub))
+        if not found:
+            where = f"subscription {explicit_sub}" if explicit_sub else "any subscription this login can see"
+            raise TargetError(f"Factory '{factory}' not found in {where}. Call list_factories.")
+        sub, rg = explicit_sub or found[0], rg or found[1]
+    return _validated({"subscription_id": sub, "resource_group": rg, "factory_name": factory})

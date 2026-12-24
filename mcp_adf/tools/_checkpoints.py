@@ -5,20 +5,28 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
+from mcp_adf.audit import STATE_DIR
+
 # Rollback snapshots: content-addressed, like git. Each resource's definition content is
 # stored once per unique hash in "_blobs/<hash>.json"; an append-only "_index.jsonl" records
 # the ordered timeline of checkpoints (timestamp/reason/state_name/hash), so re-visiting
 # identical content (e.g. A -> B -> A) reuses the existing blob instead of duplicating it.
 # A per-resource "_cursor.json" tracks which checkpoint the live Azure resource currently
 # matches, independent of the index, so back_*/forward_* can move through history like
-# `git checkout` without ever rewriting the index. project/_snapshot/, sibling to mcp_adf/
-# under the project root (same placement convention as project/_logs/ in audit.py).
-_SNAPSHOT_DIR = Path(__file__).parents[2] / "project" / "_snapshot"
+# `git checkout` without ever rewriting the index. Stored under audit.STATE_DIR.
+_SNAPSHOT_DIR = STATE_DIR / "_snapshot"
 
 
 def _snapshot_dir(kind: str, factory_name: str, resource_name: str) -> Path:
     """One directory per resource, grouped by kind first (all pipelines together, etc)."""
-    d = _SNAPSHOT_DIR / kind / f"{factory_name}__{resource_name}"
+    # Names come from tool arguments: never let one escape the snapshot folder
+    # ("../x", "a/b", or a Windows drive like "C:x").
+    leaf = f"{factory_name}__{resource_name}"
+    if any(c in leaf for c in '/\\:') or leaf in (".", ".."):
+        raise ValueError(f"Invalid resource name for a snapshot: {leaf!r}")
+    d = _SNAPSHOT_DIR / kind / leaf
+    if not d.resolve().is_relative_to(_SNAPSHOT_DIR.resolve()):
+        raise ValueError(f"Invalid resource name for a snapshot: {leaf!r}")
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -55,7 +63,16 @@ def _write_blob(kind: str, factory_name: str, resource_name: str, definition: di
 def _read_blob(kind: str, factory_name: str, resource_name: str, digest: str | None) -> dict | None:
     if digest is None:
         return None
-    return json.loads((_blob_dir(kind, factory_name, resource_name) / f"{digest}.json").read_text())
+    path = _blob_dir(kind, factory_name, resource_name) / f"{digest}.json"
+    definition = json.loads(path.read_text())
+    # A blob is named after its content hash: if they no longer match, the file was edited
+    # or corrupted on disk, and restoring it would push the wrong definition to Azure.
+    if _hash_definition(definition) != digest:
+        raise ValueError(
+            f"Snapshot file {path} does not match its hash {digest}: it was changed on disk. "
+            "Nothing was restored."
+        )
+    return definition
 
 
 def _index_path(kind: str, factory_name: str, resource_name: str) -> Path:
@@ -136,6 +153,29 @@ def _ensure_baseline(kind: str, factory_name: str, resource_name: str, current_d
             kind, factory_name, resource_name, definition=current_definition, reason=reason,
             change_summary="captured as first-seen state", state_name="initial",
         )
+    else:
+        _record_drift(kind, factory_name, resource_name, current_definition)
+
+
+def _record_drift(kind: str, factory_name: str, resource_name: str, live_definition: dict | None) -> None:
+    """
+    Called before every write. If the live resource no longer matches the checkpoint the
+    cursor points at, someone changed (or deleted) it outside this server, e.g. in ADF
+    Studio or CI. That content is snapshotted first ("outside-edit"), so the write that
+    follows can never erase it without a way back. No history yet: nothing to compare.
+    """
+    entries = _list_snapshots(kind, factory_name, resource_name)
+    if not entries:
+        return
+    cursor = _read_cursor(kind, factory_name, resource_name, entries)
+    current = next((e for e in entries if e["sequence"] == cursor), entries[-1])
+    if _hash_definition(live_definition) == current["hash"]:
+        return
+    _push_snapshot(
+        kind, factory_name, resource_name, definition=live_definition,
+        reason="changed outside this server", change_summary="found changed outside this server before a write",
+        state_name="outside-edit", action="exists" if live_definition is not None else "create",
+    )
 
 
 def _list_snapshots(kind: str, factory_name: str, resource_name: str) -> list[dict]:
@@ -183,15 +223,18 @@ def _step_snapshot(kind: str, factory_name: str, resource_name: str, direction: 
 def _navigate(
     kind: str, factory_name: str, resource_name: str, name_key: str,
     direction: str, reason: str, confirm_delete: bool,
-    delete_fn: Callable[[], None], apply_fn: Callable[[dict], dict | None],
+    delete_fn: Callable[[], dict | None], apply_fn: Callable[[dict], dict | None],
+    live_fn: Callable[[], dict | None],
 ) -> dict:
     """
     Shared back_*/forward_* engine for all four resource kinds. `delete_fn` deletes the
     live resource (used when the target checkpoint predates its creation); `apply_fn`
     pushes the target's stored definition to the live resource and returns an error dict
-    on failure, None on success. Callers supply these as closures so this stays kind-
+    on failure, None on success; `live_fn` returns the live definition (None if it doesn't
+    exist) so outside edits are snapshotted before the step. Callers supply these as closures so this stays kind-
     agnostic; see _step_snapshot for how the cursor moves without touching the index.
     """
+    _record_drift(kind, factory_name, resource_name, live_fn())
     target = _step_snapshot(kind, factory_name, resource_name, direction)
     if "error" in target:
         return {**target, name_key: resource_name}
@@ -210,7 +253,9 @@ def _navigate(
                     "after they agree."
                 ),
             }
-        delete_fn()
+        error = delete_fn()  # an error dict means nothing was deleted: history must not move
+        if error:
+            return error
         _write_cursor(kind, factory_name, resource_name, target["sequence"])
         return {name_key: resource_name, "moved_to": target["state_name"], "deleted": True, "reason": reason}
 

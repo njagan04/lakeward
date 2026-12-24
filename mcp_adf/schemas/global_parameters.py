@@ -3,14 +3,7 @@ from mcp.types import Tool, ToolAnnotations
 TOOLS = [
     Tool(
         name="create_global_parameter",
-        description=(
-            "Creates a brand-new global parameter. Fails with an explicit error if one with this name "
-            "already exists — use update_global_parameter_definition to modify an existing one instead. "
-            "Pushes a \"did not exist\" marker onto this parameter's history stack, so "
-            "rollback_global_parameter_definition can undo the creation (delete it) later. `definition` "
-            "should be {\"type\": ..., \"value\": ...}, the same flat shape "
-            "get_global_parameter_definition_raw uses."
-        ),
+        description="Create a new global parameter; fails if the name exists (use update_global_parameter_definition). `definition` is the shape get_global_parameter_definition_raw returns. Undo with rollback_global_parameter_definition to \"before-creation\".",
         inputSchema={
             "type": "object",
             "properties": {
@@ -63,12 +56,7 @@ TOOLS = [
     ),
     Tool(
         name="update_global_parameter_definition",
-        description=(
-            "Overwrites a global parameter's type/value (e.g. to fix a stale connection string or a flipped "
-            "environment flag baked in as a global). If this parameter has no history yet, its as-found "
-            "content is captured as an 'initial' checkpoint first. `definition` must be "
-            "get_global_parameter_definition_raw's output with edits applied."
-        ),
+        description="Replace a global parameter's type and value with `definition` (get_global_parameter_definition_raw's output with edits). Snapshots the current state first; undo with back_global_parameter_definition.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -98,11 +86,7 @@ TOOLS = [
     ),
     Tool(
         name="list_global_parameter_snapshots",
-        description=(
-            "Lists every named state saved in this global parameter's history (state_name, timestamp, reason, "
-            "change_summary), oldest first. Query this to see what's available before calling "
-            "rollback_global_parameter_definition with a specific state_name."
-        ),
+        description="Saved states of this global parameter (state_name, timestamp, reason, change_summary), oldest first. Use before rollback_global_parameter_definition.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -114,13 +98,7 @@ TOOLS = [
     ),
     Tool(
         name="rollback_global_parameter_definition",
-        description=(
-            "Jumps directly to a specific named state from list_global_parameter_snapshots, wherever it sits "
-            "in history — nothing is ever deleted. For simple one-step undo/redo without needing a "
-            "state_name, use back_global_parameter_definition / forward_global_parameter_definition instead. "
-            "If the target state predates the global parameter's creation, this returns requires_confirmation "
-            "instead of deleting — ask the human, then re-call with confirm_delete=true."
-        ),
+        description="Restore a named state from list_global_parameter_snapshots. Use back_/forward_global_parameter_definition for one-step undo/redo. If the state predates the global parameter's creation, returns requires_confirmation (it would delete it): ask the human, then call again with confirm_delete=true.",
         inputSchema={
             "type": "object",
             "properties": {

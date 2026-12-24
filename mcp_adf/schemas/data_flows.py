@@ -14,17 +14,7 @@ TOOLS = [
     ),
     Tool(
         name="create_data_flow",
-        description=(
-            "Creates a brand-new data flow. Fails with an explicit error if a data flow with this "
-            "name already exists — use update_data_flow_definition to modify an existing one instead. "
-            "Pushes a \"did not exist\" marker onto this data flow's history stack, so "
-            "rollback_data_flow_definition can undo the creation (delete it) later. `definition` accepts "
-            "either the flat shape get_data_flow_definition uses, or the ARM/Data-Factory-Studio export "
-            "shape ({\"name\": ..., \"properties\": {\"type\": \"MappingDataFlow\", ...}}) — if a "
-            "\"properties\" key is present, its contents are used and the wrapper is discarded. "
-            "`data_flow_name` (not the JSON's own \"name\" field, if present) determines the actual "
-            "name created."
-        ),
+        description="Create a new data flow; fails if the name exists (use update_data_flow_definition). `definition` is the shape get_data_flow_definition returns, or an ADF Studio/ARM export (its \"properties\" are used). Undo with rollback_data_flow_definition to \"before-creation\".",
         inputSchema={
             "type": "object",
             "properties": {
@@ -48,12 +38,7 @@ TOOLS = [
     ),
     Tool(
         name="get_data_flow_definition",
-        description=(
-            "Full Mapping Data Flow definition (sources, sinks, transformation script). Pipeline "
-            "definition tools only show that an activity references a data flow by name — this is the "
-            "only way to see (and diagnose schema_drift/business_logic failures inside) the "
-            "transformation graph itself."
-        ),
+        description="Full Mapping Data Flow definition: sources, sinks and transformation script. The only way to see inside a data flow; use for schema drift and logic failures, and as the input to update_data_flow_definition.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -65,12 +50,7 @@ TOOLS = [
     ),
     Tool(
         name="update_data_flow_definition",
-        description=(
-            "Overwrites a data flow's full definition to apply a concrete fix. `definition` must be "
-            "get_data_flow_definition's output with edits applied. The pre-change definition is pushed "
-            "onto this data flow's named history stack automatically, so rollback_data_flow_definition "
-            "can jump back to it later by name (see list_data_flow_snapshots)."
-        ),
+        description="Replace the data flow's full definition with `definition` (get_data_flow_definition's output with your edits; there is no partial patch). Snapshots the current state first; undo with back_data_flow_definition.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -108,13 +88,7 @@ TOOLS = [
     ),
     Tool(
         name="rollback_data_flow_definition",
-        description=(
-            "Jumps directly to a specific named state from list_data_flow_snapshots, wherever it sits in "
-            "history — nothing is ever deleted. For simple one-step undo/redo without needing a state_name, "
-            "use back_data_flow_definition / forward_data_flow_definition instead. If the target state "
-            "predates the data flow's creation, this returns requires_confirmation instead of deleting — "
-            "ask the human, then re-call with confirm_delete=true."
-        ),
+        description="Restore a named state from list_data_flow_snapshots. Use back_/forward_data_flow_definition for one-step undo/redo. If the state predates the data flow's creation, returns requires_confirmation (it would delete it): ask the human, then call again with confirm_delete=true.",
         inputSchema={
             "type": "object",
             "properties": {

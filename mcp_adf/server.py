@@ -1,3 +1,4 @@
+import argparse
 import asyncio
 import json
 import os
@@ -5,42 +6,52 @@ import sys
 import time
 from pathlib import Path
 
-from dotenv import load_dotenv
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, TextContent, Tool
 
-
-#Custom imports for ADF tools
-from mcp_adf import audit
-from mcp_adf import schemas
+from mcp_adf import audit, schemas
 from mcp_adf import tools as adf_tools
+from mcp_adf.tools.factories import TargetError, resolve_target
 
-# Load .env from this package's own project root (one level up from mcp_adf/) so the
-# folder is self-contained and works when shipped/renamed/moved independently.
-load_dotenv(Path(__file__).parents[1] / ".env")
+# Auth is the ambient Azure login (auth.get_credential). No tool takes credentials, so a
+# caller can't pass any: an unknown argument is rejected before the tool runs.
 
-_CREDS = {
-    "tenant_id": os.environ["ADF_TENANT_ID"],
-    "client_id": os.environ["ADF_CLIENT_ID"],
-    "client_secret": os.environ["ADF_CLIENT_SECRET"],
-    "subscription_id": os.environ["ADF_SUBSCRIPTION_ID"],
-    "resource_group": os.environ["ADF_RESOURCE_GROUP"],
-    "factory_name": os.environ["ADF_FACTORY_NAME"],
-}
-
-_INSTRUCTIONS = """\
-This server exposes Azure Data Factory diagnostic and self-remediation tools.
-Full workflow guidance (tool-call economy, diagnose-before-fix, mutation approval,
-verification, rollback semantics) is provided in the project instructions — follow it.
-"""
+# Workflow guidance (diagnose -> propose -> execute -> verify -> undo), sent to the client
+# on connect so every user gets it without pasting project instructions.
+_INSTRUCTIONS = Path(__file__).with_name("instructions.md").read_text(encoding="utf-8")
 
 server = Server("adf", instructions=_INSTRUCTIONS)
 
-_TOOLS = list(schemas.TOOLS)
-
 _TOOL_MAP = adf_tools.TOOL_REGISTRY
-_ANNOTATIONS = {t.name: t.annotations for t in _TOOLS}
+
+
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").lower() in ("1", "true", "yes")
+
+
+def _select_tools(read_only: bool) -> None:
+    """
+    Read-only is the default: write tools are hidden and rejected unless the server is
+    started with --allow-writes or ADF_MCP_ALLOW_WRITES=1. --read-only / ADF_MCP_READ_ONLY=1
+    always wins, so a read-only deployment can't be opened up by one extra variable.
+    """
+    global _TOOLS, _ANNOTATIONS
+    _TOOLS = [t for t in schemas.TOOLS if t.annotations.readOnlyHint or not read_only]
+    _ANNOTATIONS = {t.name: t.annotations for t in _TOOLS}
+
+
+_ANNOTATED_TOOLS = {t.name: t for t in schemas.TOOLS}
+
+
+def _read_only(allow_writes_flag: bool = False, read_only_flag: bool = False) -> bool:
+    """Read-only unless writes are allowed by flag or env; a read-only flag or env always wins."""
+    if read_only_flag or _env_flag("ADF_MCP_READ_ONLY"):
+        return True
+    return not (allow_writes_flag or _env_flag("ADF_MCP_ALLOW_WRITES"))
+
+
+_select_tools(_read_only())
 
 
 @server.list_tools()
@@ -65,15 +76,35 @@ def _log_call_best_effort(*args, **kwargs) -> None:
 @server.call_tool()
 async def call_tool(name: str, arguments: dict) -> CallToolResult:
     fn = _TOOL_MAP.get(name)
+    if fn is not None and name not in _ANNOTATIONS:
+        how = ("the server was started read-only (--read-only or ADF_MCP_READ_ONLY=1): the human "
+               "must remove that setting and start it with --allow-writes"
+               if _env_flag("ADF_MCP_READ_ONLY") or "--read-only" in sys.argv
+               else "writes are off by default: the human must restart the server with --allow-writes "
+               "(or ADF_MCP_ALLOW_WRITES=1)")
+        raise ValueError(f"{name} changes the factory, and write tools are off: {how}.")
     if fn is None:
         raise ValueError(f"Unknown tool: {name}")
     loop = asyncio.get_running_loop()
-    # Server config wins: a caller-supplied key must never redirect credentials or factory.
-    merged = {**arguments, **_CREDS}
     mutating = not _ANNOTATIONS[name].readOnlyHint
+
+    def invoke() -> dict:
+        # Only the arguments a tool declares are accepted, so nothing else (credentials, or
+        # parameters a tool doesn't expose) can ever reach the code behind it.
+        allowed = _ANNOTATED_TOOLS[name].inputSchema.get("properties", {})
+        if unknown := sorted(set(arguments) - set(allowed)):
+            return {"error": f"Unknown argument(s) for {name}: {', '.join(unknown)}"}
+        if name == "list_factories":
+            return fn(subscription_id=arguments.get("subscription_id"))
+        try:
+            target = resolve_target(arguments)
+        except TargetError as exc:
+            return {"error": str(exc)}
+        return fn(**{**arguments, **target})
+
     start = time.monotonic()
     try:
-        result = await loop.run_in_executor(None, lambda: fn(**merged))
+        result = await loop.run_in_executor(None, invoke)
     except Exception as exc:
         _log_call_best_effort(name, arguments, mutating=mutating,duration_ms=(time.monotonic() - start) * 1000, error=exc)
         raise
@@ -99,5 +130,31 @@ async def run():
         await server.run(*streams, server.create_initialization_options())
 
 
-if __name__ == "__main__":
+# Renamed settings. Fail closed rather than silently run as a different identity
+# (DefaultAzureCredential would otherwise fall back to the user's own az login).
+_RENAMED = {
+    "ADF_TENANT_ID": "AZURE_TENANT_ID",
+    "ADF_CLIENT_ID": "AZURE_CLIENT_ID",
+    "ADF_CLIENT_SECRET": "AZURE_CLIENT_SECRET",
+    "ADF_SUBSCRIPTION_ID": "AZURE_SUBSCRIPTION_ID",
+}
+
+
+def _check_renamed_settings() -> None:
+    if old := [k for k in _RENAMED if os.environ.get(k)]:
+        sys.exit("lakeward-adf: rename " + ", ".join(f"{k} -> {_RENAMED[k]}" for k in old))
+
+
+def main() -> None:
+    _check_renamed_settings()
+    parser = argparse.ArgumentParser(prog="lakeward-adf", description="Azure Data Factory MCP server (stdio).")
+    parser.add_argument("--allow-writes", action="store_true",
+                        help="expose the tools that change the factory (off by default)")
+    parser.add_argument("--read-only", action="store_true", help="expose only read-only tools (overrides --allow-writes)")
+    args = parser.parse_args()
+    _select_tools(_read_only(args.allow_writes, args.read_only))
     asyncio.run(run())
+
+
+if __name__ == "__main__":
+    main()

@@ -14,17 +14,7 @@ TOOLS = [
     ),
     Tool(
         name="create_pipeline",
-        description=(
-            "Creates a brand-new pipeline. Fails with an explicit error if a pipeline with this "
-            "name already exists — use update_pipeline_definition to modify an existing one instead. "
-            "Pushes a \"did not exist\" marker onto this pipeline's history stack, so "
-            "rollback_pipeline_definition can undo the creation (delete it) later. `definition` accepts "
-            "either the flat shape get_pipeline_definition_raw uses, or the ARM/Data-Factory-Studio "
-            "export shape ({\"name\": ..., \"properties\": {\"activities\": [...], ...}}) — if a "
-            "\"properties\" key is present, its contents are used and the wrapper is discarded. "
-            "`pipeline_name` (not the JSON's own \"name\" field, if present) determines the actual "
-            "name created."
-        ),
+        description="Create a new pipeline; fails if the name exists (use update_pipeline_definition). `definition` is the shape get_pipeline_definition_raw returns, or an ADF Studio/ARM export (its \"properties\" are used). Undo with rollback_pipeline_definition to \"before-creation\".",
         inputSchema={
             "type": "object",
             "properties": {
@@ -61,14 +51,7 @@ TOOLS = [
     ),
     Tool(
         name="list_activity_runs",
-        description=(
-            "Lists every activity in a specific pipeline run — name, type, status, "
-            "timing, and activity_run_id for each. Matches ADF Studio's monitoring view "
-            "when you drill into a run's activity list. Deliberately lightweight: does "
-            "NOT include input/output (can be large) — call get_activity_run_io with a "
-            "specific activity_run_id from this list for full input/output on just the "
-            "activities that matter."
-        ),
+        description="Every activity in one pipeline run: name, type, status, timing, activity_run_id. No input/output (use get_activity_run_io for one activity).",
         inputSchema={
             "type": "object",
             "properties": {
@@ -81,17 +64,7 @@ TOOLS = [
     ),
     Tool(
         name="get_activity_run_io",
-        description=(
-            "Raw input/output payload for one specific activity run — not aggregated "
-            "(get_activity_run_history), not just the error (get_activity_run_error), but "
-            "the actual resolved input parameters and captured output ADF recorded for "
-            "that exact execution. Often the concrete evidence a bare error message "
-            "doesn't show: the real query a Copy/Lookup activity ran after "
-            "parameter/expression substitution, rows affected, or a Lookup's actual "
-            "returned data. Both activity_run_id and run_id are already surfaced by "
-            "get_activity_run_error's leaf/execution_path — call this as a natural "
-            "follow-up, not a fresh lookup."
-        ),
+        description="Resolved input and output of one activity run: the real query after parameter substitution, rows affected, a Lookup's returned data. activity_run_id and run_id come from get_activity_run_error or list_activity_runs.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -130,12 +103,7 @@ TOOLS = [
     ),
     Tool(
         name="list_pipeline_runs",
-        description=(
-            "Factory-wide run sweep across every pipeline in a time window, matching ADF Studio's "
-            "Monitor tab (e.g. \"last 24 hours\"). Use this instead of calling get_pipeline_run_history "
-            "once per pipeline when the question is about recent activity across the whole factory "
-            "rather than one specific pipeline's history."
-        ),
+        description="Runs of every pipeline in the factory within a time window, like ADF Studio's Monitor tab. Use for factory-wide questions instead of get_pipeline_run_history per pipeline.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -163,13 +131,7 @@ TOOLS = [
     ),
     Tool(
         name="get_pipeline_definition",
-        description=(
-            "Fetch the pipeline definition (activity graph) — activity names, types, and "
-            "ExecutePipeline references only. For a failing activity's actual timeout policy, "
-            "the dataset/linked service it reads or writes, or a query/expression it runs "
-            "(the fields that usually explain WHY it failed), use get_pipeline_definition_raw "
-            "instead — call it as part of diagnosis, not only when preparing a fix."
-        ),
+        description="Pipeline activity graph only: names, types, ExecutePipeline references. For timeouts, queries or dataset/linked-service details use get_pipeline_definition_raw.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -198,16 +160,7 @@ TOOLS = [
     ),
     Tool(
         name="get_pipeline_definition_raw",
-        description=(
-            "Full pipeline definition JSON — every activity's typeProperties (dataset/linked-service "
-            "references via inputs/outputs/linkedServiceName, queries like sqlReaderQuery, source/sink "
-            "settings), policy (timeout, retry, retryIntervalInSeconds), and dependsOn. "
-            "Use this during DIAGNOSIS, not just before writing a fix: after get_activity_run_error "
-            "identifies the failing activity, call this to see its actual timeout value, the query it "
-            "ran, or which dataset/linked service it touches — usually the concrete evidence for WHY it "
-            "failed (timeout too short, wrong query, wrong dataset). It's also the editable structure "
-            "required as input to update_pipeline_definition once a fix is decided."
-        ),
+        description="Full pipeline JSON: every activity's typeProperties (queries, dataset/linked-service refs), policy (timeout, retry) and dependsOn. Use during diagnosis to see why the failing activity failed, and as the input to update_pipeline_definition.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -219,13 +172,7 @@ TOOLS = [
     ),
     Tool(
         name="update_pipeline_definition",
-        description=(
-            "Overwrites a pipeline's full definition to apply a concrete fix (e.g. inserting a Wait activity, "
-            "adjusting a timeout/retry policy). ADF has no partial-patch API — this replaces the entire "
-            "activities array, so `definition` must be get_pipeline_definition_raw's output with edits applied. "
-            "The pre-change definition is pushed onto this pipeline's named history stack automatically, so "
-            "rollback_pipeline_definition can jump back to it later by name (see list_pipeline_snapshots)."
-        ),
+        description="Replace the pipeline's full definition with `definition` (get_pipeline_definition_raw's output with your edits; there is no partial patch). Snapshots the current state first; undo with back_pipeline_definition.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -251,11 +198,7 @@ TOOLS = [
     ),
     Tool(
         name="list_pipeline_snapshots",
-        description=(
-            "Lists every named state saved in this pipeline's history (state_name, timestamp, reason, "
-            "change_summary), oldest first. Query this to see what's available before calling "
-            "rollback_pipeline_definition with a specific state_name."
-        ),
+        description="Saved states of this pipeline (state_name, timestamp, reason, change_summary), oldest first. Use before rollback_pipeline_definition.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -267,14 +210,7 @@ TOOLS = [
     ),
     Tool(
         name="rollback_pipeline_definition",
-        description=(
-            "Jumps directly to a specific named state from list_pipeline_snapshots, wherever it sits in "
-            "history — nothing is ever deleted, so you can move back and then forward again by name. For "
-            "simple one-step undo/redo without needing a state_name, use back_pipeline_definition / "
-            "forward_pipeline_definition instead. If the target state predates the pipeline's creation, this "
-            "returns requires_confirmation instead of deleting — ask the human, then re-call with "
-            "confirm_delete=true."
-        ),
+        description="Restore a named state from list_pipeline_snapshots. Use back_/forward_pipeline_definition for one-step undo/redo. If the state predates the pipeline's creation, returns requires_confirmation (it would delete it): ask the human, then call again with confirm_delete=true.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -299,13 +235,7 @@ TOOLS = [
     ),
     Tool(
         name="back_pipeline_definition",
-        description=(
-            "Steps one checkpoint back through this pipeline's history, like `git checkout HEAD~1` — the "
-            "history log itself is untouched, only which checkpoint the live pipeline currently matches "
-            "moves. Call forward_pipeline_definition to step forward again; repeated back/forward calls walk "
-            "the log correctly either direction. If the step lands before the pipeline existed, this returns "
-            "requires_confirmation instead of deleting — ask the human, then re-call with confirm_delete=true."
-        ),
+        description="Undo: move the live pipeline one saved state back (history is kept). forward_pipeline_definition redoes. If that state predates the pipeline, returns requires_confirmation (it would delete it): ask the human, then call again with confirm_delete=true.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -326,11 +256,7 @@ TOOLS = [
     ),
     Tool(
         name="forward_pipeline_definition",
-        description=(
-            "Steps one checkpoint forward through this pipeline's history — the mirror of "
-            "back_pipeline_definition. Only available after a previous back step; returns "
-            "no_later_state_available if the cursor is already at the newest checkpoint."
-        ),
+        description="Redo: move the live pipeline one saved state forward after back_pipeline_definition. Returns no_later_state_available at the newest state.",
         inputSchema={
             "type": "object",
             "properties": {

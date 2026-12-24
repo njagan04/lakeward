@@ -3,13 +3,7 @@ from mcp.types import Tool, ToolAnnotations
 TOOLS = [
     Tool(
         name="create_linked_service",
-        description=(
-            "Creates a brand-new linked service. Fails with an explicit error if a linked service with "
-            "this name already exists — use update_linked_service_definition to modify an existing one "
-            "instead. Pushes a \"did not exist\" marker onto this linked service's history stack, so "
-            "rollback_linked_service_definition can undo the creation (delete it) later. `definition` "
-            "should be the same flat shape get_linked_service_definition_raw/update_linked_service_definition use."
-        ),
+        description="Create a new linked service; fails if the name exists (use update_linked_service_definition). `definition` is the shape get_linked_service_definition_raw returns. Undo with rollback_linked_service_definition to \"before-creation\".",
         inputSchema={
             "type": "object",
             "properties": {
@@ -63,13 +57,7 @@ TOOLS = [
     ),
     Tool(
         name="get_linked_service_definition_raw",
-        description=(
-            "Full linked-service definition — the actual configured host/port/connection "
-            "string live in typeProperties (e.g. AzureSqlDatabase's "
-            "typeProperties.connectionString), which get_linked_service omits. Use during "
-            "diagnosis of network/config failures to see the real configured server "
-            "address, and as the editable structure for update_linked_service_definition."
-        ),
+        description="Full linked-service definition, including the configured host, port and connection settings in typeProperties (secrets come back masked). Use to diagnose network/config failures, and as the input to update_linked_service_definition.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -81,14 +69,7 @@ TOOLS = [
     ),
     Tool(
         name="update_linked_service_definition",
-        description=(
-            "Overwrites a linked service's full definition (e.g. to correct a wrong "
-            "host/port). `definition` must be get_linked_service_definition_raw's output "
-            "with edits applied. The pre-change definition is pushed onto this linked "
-            "service's named history stack automatically, so "
-            "rollback_linked_service_definition can jump back to it later by name (see "
-            "list_linked_service_snapshots)."
-        ),
+        description="Replace the linked service's full definition with `definition` (get_linked_service_definition_raw's output with your edits; there is no partial patch). Snapshots the current state first; undo with back_linked_service_definition.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -126,13 +107,7 @@ TOOLS = [
     ),
     Tool(
         name="rollback_linked_service_definition",
-        description=(
-            "Jumps directly to a specific named state from list_linked_service_snapshots, wherever it sits "
-            "in history — nothing is ever deleted. For simple one-step undo/redo without needing a "
-            "state_name, use back_linked_service_definition / forward_linked_service_definition instead. If "
-            "the target state predates the linked service's creation, this returns requires_confirmation "
-            "instead of deleting — ask the human, then re-call with confirm_delete=true."
-        ),
+        description="Restore a named state from list_linked_service_snapshots. Use back_/forward_linked_service_definition for one-step undo/redo. If the state predates the linked service's creation, returns requires_confirmation (it would delete it): ask the human, then call again with confirm_delete=true.",
         inputSchema={
             "type": "object",
             "properties": {

@@ -3,6 +3,7 @@ from collections.abc import Callable
 from mcp_adf.tools import (
     data_flows,
     datasets,
+    factories,
     global_parameters,
     integration_runtimes,
     linked_services,
@@ -13,6 +14,8 @@ from mcp_adf.tools import (
 # Single source of truth for the ADF tool registry, assembled from each resource-type
 # module. Imported by server.py (stdio MCP path).
 TOOL_REGISTRY: dict[str, Callable[..., dict]] = {
+    "list_factories": factories.list_factories,
+
     "list_pipelines": pipelines.list_pipelines,
     "create_pipeline": pipelines.create_pipeline,
     "get_pipeline_definition": pipelines.get_pipeline_definition,

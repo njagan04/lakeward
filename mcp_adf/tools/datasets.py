@@ -1,14 +1,13 @@
 from azure.core.exceptions import ResourceNotFoundError
 from azure.mgmt.datafactory.models import DatasetResource
 
-from mcp_adf.tools._checkpoints import _ensure_baseline, _find_snapshot, _list_snapshots, _navigate, _push_snapshot
-from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict
+from mcp_adf.tools._checkpoints import _ensure_baseline, _record_drift, _find_snapshot, _list_snapshots, _navigate, _push_snapshot
+from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict, _live
 
 
 def create_dataset(
     dataset_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     definition: dict,
     reason: str,
     state_name: str | None = None,
@@ -28,7 +27,7 @@ def create_dataset(
         present, its contents are used and the wrapper (including its own "name")
         is discarded. `dataset_name` is always what determines the actual name created.
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
 
     try:
         client.datasets.get(resource_group, factory_name, dataset_name)
@@ -69,10 +68,9 @@ def create_dataset(
 def list_datasets(
     factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
 ) -> dict:
     """Factory-wide dataset sweep — name, type, and backing linked service for each."""
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     datasets = client.datasets.list_by_factory(resource_group, factory_name)
     return {
         "datasets": [
@@ -92,7 +90,6 @@ def list_datasets(
 def get_dataset_definition_raw(
     dataset_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
 ) -> dict:
     """
     Full dataset definition (schema, structure, linked service reference, parameters) —
@@ -100,7 +97,7 @@ def get_dataset_definition_raw(
     dataset's declared schema). Feed the returned dict back into update_dataset_definition
     (with edits applied) to apply a fix.
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     dataset = client.datasets.get(resource_group, factory_name, dataset_name)
     return _to_wire_dict(dataset)
 
@@ -108,7 +105,6 @@ def get_dataset_definition_raw(
 def update_dataset_definition(
     dataset_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     definition: dict,
     reason: str,
     change_summary: str,
@@ -121,7 +117,7 @@ def update_dataset_definition(
     update_pipeline_definition for the full history design. `definition` should be
     get_dataset_definition_raw's output with edits applied.
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
     current = client.datasets.get(resource_group, factory_name, dataset_name)
     _ensure_baseline("dataset", factory_name, dataset_name, _to_wire_dict(current), reason)
 
@@ -152,7 +148,6 @@ def update_dataset_definition(
 def list_dataset_snapshots(
     dataset_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
 ) -> dict:
     """Lists every named checkpoint saved for this dataset, oldest first."""
     return {"dataset_name": dataset_name, "states": _list_snapshots("dataset", factory_name, dataset_name)}
@@ -161,7 +156,6 @@ def list_dataset_snapshots(
 def rollback_dataset_definition(
     dataset_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     reason: str,
     state_name: str,
     confirm_delete: bool = False,
@@ -176,11 +170,12 @@ def rollback_dataset_definition(
     it — this returns {"requires_confirmation": true} instead of deleting; call again
     with confirm_delete=true only after the human has agreed to that.
     """
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
 
     target = _find_snapshot("dataset", factory_name, dataset_name, state_name)
     if target is None:
         return {"error": "state_not_found", "dataset_name": dataset_name, "state_name": state_name}
+    _record_drift("dataset", factory_name, dataset_name, _live(lambda: client.datasets.get(resource_group, factory_name, dataset_name)))
 
     if target["action"] == "create":
         if not confirm_delete:
@@ -221,9 +216,9 @@ def rollback_dataset_definition(
 
 def _dataset_navigate(
     dataset_name: str, factory_name: str, subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str, reason: str, direction: str, confirm_delete: bool,
+    reason: str, direction: str, confirm_delete: bool,
 ) -> dict:
-    client = _client(tenant_id, client_id, client_secret, subscription_id)
+    client = _client(subscription_id)
 
     def apply(definition: dict) -> dict | None:
         error = _reject_if_dropped_fields({"properties": definition}, DatasetResource, "dataset")
@@ -239,6 +234,7 @@ def _dataset_navigate(
     return _navigate(
         "dataset", factory_name, dataset_name, "dataset_name", direction, reason, confirm_delete,
         delete_fn=lambda: client.datasets.delete(resource_group, factory_name, dataset_name),
+        live_fn=lambda: _live(lambda: client.datasets.get(resource_group, factory_name, dataset_name)),
         apply_fn=apply,
     )
 
@@ -246,28 +242,26 @@ def _dataset_navigate(
 def back_dataset_definition(
     dataset_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     reason: str,
     confirm_delete: bool = False,
 ) -> dict:
     """Steps one checkpoint back through this dataset's history — see back_pipeline_definition."""
     return _dataset_navigate(
         dataset_name, factory_name, subscription_id, resource_group,
-        tenant_id, client_id, client_secret, reason, "back", confirm_delete,
+        reason, "back", confirm_delete,
     )
 
 
 def forward_dataset_definition(
     dataset_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
-    tenant_id: str, client_id: str, client_secret: str,
     reason: str,
     confirm_delete: bool = False,
 ) -> dict:
     """Steps one checkpoint forward through this dataset's history — see forward_pipeline_definition."""
     return _dataset_navigate(
         dataset_name, factory_name, subscription_id, resource_group,
-        tenant_id, client_id, client_secret, reason, "forward", confirm_delete,
+        reason, "forward", confirm_delete,
     )
 
 
