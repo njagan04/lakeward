@@ -8,7 +8,7 @@ from unittest import mock
 
 from azure.core.exceptions import HttpResponseError
 
-from mcp_adf.tools import _checkpoints as cp
+from mcp_adf.tools import _versioned, _checkpoints as cp
 from mcp_adf.tools import global_parameters as gp
 
 TARGET = dict(factory_name="f1", subscription_id="s", resource_group="rg")
@@ -23,7 +23,9 @@ class GlobalParameterEtagTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        for patcher in (mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name)), mock.patch.object(gp, "_client")):
+        for patcher in (mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name)), mock.patch.object(gp, "_client"),
+                        # the shared history tools call the same client
+                        mock.patch.object(_versioned, "_client", new_callable=lambda: gp._client)):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.client = gp._client.return_value
