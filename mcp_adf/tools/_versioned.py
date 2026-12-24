@@ -8,7 +8,8 @@ from mcp_adf.tools._shared import _client, _live, _reject_if_dropped_fields, _re
 
 class Kind:
     """A resource kind ADF stores as one whole definition (pipeline, dataset, ...).
-    Subclasses override `stored`, `check`, or read/write/delete where a kind differs."""
+    Subclasses override `stored`, `check`, or read/write/delete where a kind differs.
+    `seen` is one tool call's scratch dict: what `read` saw, for `write`/`delete` to build on."""
 
     def __init__(self, label: str, arg: str, model, *, wrapped: bool = True):
         self.label = label                      # "data flow": messages
@@ -29,10 +30,10 @@ class Kind:
     def _ops(self, client):
         return getattr(client, self.noun + "s")
 
-    def read(self, client, resource_group: str, factory_name: str, name: str) -> dict | None:
+    def read(self, client, resource_group: str, factory_name: str, name: str, seen: dict) -> dict | None:
         return self.stored(_live(lambda: self._ops(client).get(resource_group, factory_name, name)))
 
-    def write(self, client, resource_group: str, factory_name: str, name: str, definition: dict):
+    def write(self, client, resource_group: str, factory_name: str, name: str, seen: dict, definition: dict):
         """(error, None) if refused, else (None, the resource Azure returned)."""
         if error := self.check(definition):
             return error, None
@@ -48,18 +49,18 @@ class Kind:
         """The stored definition of what `write` returned."""
         return self.stored(_to_wire_dict(resource))
 
-    def delete(self, client, resource_group: str, factory_name: str, name: str) -> dict | None:
+    def delete(self, client, resource_group: str, factory_name: str, name: str, seen: dict) -> dict | None:
         self._ops(client).delete(resource_group, factory_name, name)
         return None
 
 
 def create(kind: Kind, name: str, factory_name: str, subscription_id: str, resource_group: str,
            definition: dict, reason: str, state_name: str | None = None) -> dict:
-    client = _client(subscription_id)
-    if kind.read(client, resource_group, factory_name, name) is not None:
+    target = (_client(subscription_id), resource_group, factory_name, name, {})
+    if kind.read(*target) is not None:
         return {"error": f"{kind.noun}_already_exists", kind.arg: name}
     # An ADF Studio / ARM export wraps the definition in {"name": ..., "properties": {...}}.
-    error, created = kind.write(client, resource_group, factory_name, name, definition.get("properties", definition))
+    error, created = kind.write(*target, definition.get("properties", definition))
     if error:
         return error
     # Recorded only once the create succeeded, so a refused create leaves no history.
@@ -73,12 +74,12 @@ def create(kind: Kind, name: str, factory_name: str, subscription_id: str, resou
 
 def update(kind: Kind, name: str, factory_name: str, subscription_id: str, resource_group: str,
            definition: dict, reason: str, change_summary: str, state_name: str | None = None) -> dict:
-    client = _client(subscription_id)
-    current = kind.read(client, resource_group, factory_name, name)
+    target = (_client(subscription_id), resource_group, factory_name, name, {})
+    current = kind.read(*target)
     if current is None:
         return {"error": f"{kind.noun}_not_found", kind.arg: name}
     _ensure_baseline(kind.key, factory_name, name, current, reason)
-    error, updated = kind.write(client, resource_group, factory_name, name, definition)
+    error, updated = kind.write(*target, definition)
     if error:
         return error
     saved = _push_snapshot(kind.key, factory_name, name, definition=kind.written(updated, name), reason=reason,
@@ -95,8 +96,7 @@ def move(kind: Kind, name: str, factory_name: str, subscription_id: str, resourc
          reason: str, confirm_delete: bool = False, state_name: str | None = None,
          direction: str | None = None) -> dict:
     """rollback (to `state_name`), back or forward (one step in `direction`)."""
-    client = _client(subscription_id)
-    target = (client, resource_group, factory_name, name)
+    target = (_client(subscription_id), resource_group, factory_name, name, {})
     return _navigate(
         kind.key, factory_name, name, kind.arg, direction, reason, confirm_delete,
         delete_fn=lambda: kind.delete(*target),

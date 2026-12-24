@@ -125,21 +125,22 @@ def get_global_parameter_definition_raw(
 
 
 class _GlobalParameter(Kind):
-    """One key of the factory's single "default" resource: every write reads the whole set,
-    changes this key, and writes it back only if no one else changed it in between."""
+    """One key of the factory's single "default" resource: a write changes this key in the
+    whole set and writes it back, only if no one changed the set since `read` saw it."""
 
-    def read(self, client, resource_group: str, factory_name: str, name: str) -> dict | None:
-        return _get_all_properties(client, resource_group, factory_name).get(name)
+    def read(self, client, resource_group: str, factory_name: str, name: str, seen: dict) -> dict | None:
+        seen["properties"], seen["etag"] = _read(client, resource_group, factory_name)
+        return seen["properties"].get(name)
 
-    def write(self, client, resource_group: str, factory_name: str, name: str, definition: dict):
-        properties, etag = _read(client, resource_group, factory_name)
-        return _write_all_properties(client, resource_group, factory_name, {**properties, name: definition}, etag)
+    def write(self, client, resource_group: str, factory_name: str, name: str, seen: dict, definition: dict):
+        merged = {**seen["properties"], name: definition}
+        return _write_all_properties(client, resource_group, factory_name, merged, seen["etag"])
 
     def written(self, resource, name: str) -> dict | None:
         return _to_wire_dict(resource).get(name)
 
-    def delete(self, client, resource_group: str, factory_name: str, name: str) -> dict | None:
-        properties, etag = _read(client, resource_group, factory_name)
+    def delete(self, client, resource_group: str, factory_name: str, name: str, seen: dict) -> dict | None:
+        properties, etag = seen["properties"], seen["etag"]
         if remaining := {k: v for k, v in properties.items() if k != name}:
             return _write_all_properties(client, resource_group, factory_name, remaining, etag)[0]
         return _delete_all(client, resource_group, factory_name, properties, etag)

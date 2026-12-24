@@ -43,6 +43,23 @@ class GlobalParameterEtagTest(unittest.TestCase):
         headers = self.client.global_parameters.create_or_update.call_args.kwargs["headers"]
         self.assertEqual(headers, {"If-Match": '"etag-1"'})
 
+    def test_write_uses_the_etag_of_the_read_it_snapshotted(self):
+        # Someone edits the set after our read: a second read would hide that edit.
+        self.client.global_parameters.get.side_effect = [live_resource(LIVE, '"etag-1"'),
+                                                         live_resource(LIVE, '"etag-other"')]
+        self.update()
+        self.assertEqual(self.client.global_parameters.get.call_count, 1)
+        headers = self.client.global_parameters.create_or_update.call_args.kwargs["headers"]
+        self.assertEqual(headers, {"If-Match": '"etag-1"'})
+
+    def test_back_sends_the_etag_it_read(self):
+        self.update()
+        self.client.global_parameters.get.reset_mock()
+        gp.back_global_parameter_definition(global_parameter_name="env", reason="undo", **TARGET)
+        self.assertEqual(self.client.global_parameters.get.call_count, 1)
+        headers = self.client.global_parameters.create_or_update.call_args.kwargs["headers"]
+        self.assertEqual(headers, {"If-Match": '"etag-1"'})
+
     def test_concurrent_change_is_a_conflict_and_changes_nothing(self):
         error = HttpResponseError(message="Precondition Failed")
         error.status_code = 412
