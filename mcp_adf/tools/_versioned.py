@@ -2,7 +2,7 @@
 The history tools every resource kind shares: create, update, list snapshots, rollback,
 back, forward. One engine; each kind is a `Kind` naming its SDK model and tool argument.
 """
-from mcp_adf.tools._checkpoints import _ensure_baseline, _list_snapshots, _navigate, _push_snapshot
+from mcp_adf.tools._checkpoints import _ensure_baseline, _list_snapshots, _navigate, _push_snapshot, _snapshot_dir
 from mcp_adf.tools._shared import _client, _live, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict
 
 
@@ -59,6 +59,7 @@ def create(kind: Kind, name: str, factory_name: str, subscription_id: str, resou
     target = (_client(subscription_id), resource_group, factory_name, name, {})
     if kind.read(*target) is not None:
         return {"error": f"{kind.noun}_already_exists", kind.arg: name}
+    _snapshot_dir(kind.key, factory_name, name)  # a name history can't store is refused before Azure is touched
     # An ADF Studio / ARM export wraps the definition in {"name": ..., "properties": {...}}.
     error, created = kind.write(*target, definition.get("properties", definition))
     if error:
