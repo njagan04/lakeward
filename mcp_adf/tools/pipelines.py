@@ -234,6 +234,26 @@ def _to_utc(timestamp: str) -> datetime:
     return ts.astimezone(timezone.utc) if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
 
 
+def _as_utc(moment: datetime | None) -> datetime | None:
+    return moment.replace(tzinfo=timezone.utc) if moment is not None and moment.tzinfo is None else moment
+
+
+def _run_at(failed_runs: list, ts: datetime):
+    """
+    The failed run behind a failure event at `ts`. A failed run ends when it fails, so it's the
+    run whose end is closest to the event (on a tie, the one that ended first). Runs without an
+    end time fall back to the latest one that started at or before the event, then to the
+    newest. An automatic retry that starts after the event is never mistaken for the failure.
+    """
+    ended = [r for r in failed_runs if r.run_end is not None]
+    if ended:
+        return min(ended, key=lambda r: (abs(_as_utc(r.run_end) - ts), _as_utc(r.run_end) > ts))
+    started = [r for r in failed_runs if r.run_start is not None and _as_utc(r.run_start) <= ts]
+    if started:
+        return max(started, key=lambda r: _as_utc(r.run_start))
+    return failed_runs[0]
+
+
 def get_activity_run_error(
     pipeline_name: str, factory_name: str, event_timestamp: str,
     subscription_id: str, resource_group: str,
@@ -262,7 +282,7 @@ def get_activity_run_error(
     if not failed_runs:
         return {"error": "no_failed_run_found"}
 
-    master_run_id: str | None = failed_runs[0].run_id
+    master_run_id: str | None = _run_at(failed_runs, ts).run_id
     if not master_run_id:
         return {"error": "run_id_unavailable"}
     return _resolve_nested_failure(

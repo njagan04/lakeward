@@ -38,7 +38,7 @@ TOOLS = [
     ),
     Tool(
         name="get_activity_run_error",
-        description="Fetch activity-level error detail for the most recent failed run of a pipeline.",
+        description="Activity-level error detail for the failed run behind a failure event: the run that ended closest to event_timestamp. Follows ExecutePipeline chains to the failing activity.",
         inputSchema={
             "type": "object",
             "properties": {

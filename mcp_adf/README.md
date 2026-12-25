@@ -164,7 +164,7 @@ Create it with `az role definition create --role-definition @lakeward-adf-reader
 | `get_pipeline_run_history` | read-only | Recent runs for **one** pipeline. |
 | `list_pipeline_runs` | read-only | Recent runs across **the whole factory** in a time window — matches ADF Studio's Monitor tab ("last 24 hours"). |
 | `get_activity_run_history` | read-only | Aggregated failure counts/last error code per activity across recent runs. |
-| `get_activity_run_error` | read-only | Error detail for the most recent failed run of a pipeline — usually the diagnosis starting point. |
+| `get_activity_run_error` | read-only | Error detail for the failed run behind a failure event: the run that ended closest to `event_timestamp`. Usually the diagnosis starting point. |
 | `list_activity_runs` | read-only | Every activity in one specific run (name/type/status/timing/activity_run_id), no input/output payload. |
 | `get_activity_run_io` | read-only | Full resolved input/output payload for one specific activity run. |
 | `create_pipeline` | mutating | Create a brand-new pipeline; fails if the name already exists. |
