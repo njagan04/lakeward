@@ -3,14 +3,14 @@ from mcp.types import Tool, ToolAnnotations
 TOOLS = [
     Tool(
         name="create_dataset",
-        description="Create a new dataset; fails if the name exists (use update_dataset_definition). `definition` is the shape get_dataset_definition_raw returns, or an ADF Studio/ARM export (its \"properties\" are used). Undo with rollback_dataset_definition to \"before-creation\".",
+        description='Create a new dataset; fails if the name exists (use update_dataset_definition). `definition` is the shape get_dataset_definition_raw returns, or an ADF Studio/ARM export (its "properties" are used). Undo with rollback_dataset_definition to "before-creation".',
         inputSchema={
             "type": "object",
             "properties": {
                 "dataset_name": {"type": "string"},
                 "definition": {
                     "type": "object",
-                    "description": "Dataset definition JSON — flat shape or {\"name\":..., \"properties\":{...}}.",
+                    "description": 'Dataset definition JSON — flat shape or {"name":..., "properties":{...}}.',
                 },
                 "reason": {
                     "type": "string",
@@ -18,20 +18,21 @@ TOOLS = [
                 },
                 "state_name": {
                     "type": "string",
-                    "description": "Optional name for the created state. Defaults to \"created\" if omitted.",
+                    "description": 'Optional name for the created state. Defaults to "created" if omitted.',
                 },
             },
             "required": ["dataset_name", "definition", "reason"],
         },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True),
+        annotations=ToolAnnotations(
+            readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True
+        ),
     ),
     Tool(
         name="list_datasets",
         description="Factory-wide dataset sweep — name, type, and backing linked service for each.",
         inputSchema={
             "type": "object",
-            "properties": {
-            },
+            "properties": {},
             "required": [],
         },
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
@@ -67,7 +68,7 @@ TOOLS = [
                 "state_name": {
                     "type": "string",
                     "description": "Optional name for the state being saved. Defaults to a slug of "
-                                    "change_summary if omitted.",
+                    "change_summary if omitted.",
                 },
             },
             "required": ["dataset_name", "definition", "reason", "change_summary"],
@@ -104,7 +105,7 @@ TOOLS = [
                 "confirm_delete": {
                     "type": "boolean",
                     "description": "Only set true after the human has explicitly agreed to delete the "
-                                    "live dataset, in response to a prior requires_confirmation result.",
+                    "live dataset, in response to a prior requires_confirmation result.",
                 },
             },
             "required": ["dataset_name", "reason", "state_name"],
@@ -128,7 +129,7 @@ TOOLS = [
                 "confirm_delete": {
                     "type": "boolean",
                     "description": "Only set true after the human has explicitly agreed to delete the "
-                                    "live dataset, in response to a prior requires_confirmation result.",
+                    "live dataset, in response to a prior requires_confirmation result.",
                 },
             },
             "required": ["dataset_name", "reason"],
@@ -152,7 +153,7 @@ TOOLS = [
                 "confirm_delete": {
                     "type": "boolean",
                     "description": "Only set true after the human has explicitly agreed to delete the "
-                                    "live dataset, in response to a prior requires_confirmation result.",
+                    "live dataset, in response to a prior requires_confirmation result.",
                 },
             },
             "required": ["dataset_name", "reason"],

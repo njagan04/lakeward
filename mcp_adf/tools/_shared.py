@@ -1,12 +1,11 @@
 import copy
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import cache
 
-from azure.core.exceptions import ResourceNotFoundError
-
-from azure.mgmt.datafactory import DataFactoryManagementClient
 import azure.mgmt.datafactory.models as _adf_models
+from azure.core.exceptions import ResourceNotFoundError
+from azure.mgmt.datafactory import DataFactoryManagementClient
 from azure.mgmt.datafactory.models import RunFilterParameters, RunQueryOrderBy
 
 from mcp_adf.auth import get_credential
@@ -90,7 +89,7 @@ def _find_miscased_fields(obj, path: str = "") -> list[str]:
         warnings.append(
             f'{path or "root"}: key "{key}" was silently ignored — it looks like a '
             f'miscased version of the real field (wire key "{correct_wire_key}"; ADF '
-            f'uses camelCase, not snake_case). This value will NOT be applied.'
+            f"uses camelCase, not snake_case). This value will NOT be applied."
         )
 
     for attr_name in real_names:
@@ -119,7 +118,7 @@ def _reject_if_miscased(resource, resource_label: str) -> dict | None:
         "resource": resource_label,
         "warnings": warnings,
         "hint": 'ADF wire format is camelCase (e.g. "dependsOn", "typeProperties.waitTimeInSeconds"), '
-                "not Python-style snake_case. Fix the flagged keys and retry — nothing was written to ADF.",
+        "not Python-style snake_case. Fix the flagged keys and retry — nothing was written to ADF.",
     }
 
 
@@ -313,10 +312,9 @@ def _reject_if_dropped_fields(raw: dict, model_cls, resource_label: str) -> dict
         "resource": resource_label,
         "warnings": warnings,
         "hint": 'ADF wire format nests type-specific fields under "typeProperties" (or, for the outer '
-                'resource wrapper, "properties") using camelCase keys — e.g. "typeProperties.dataFlow", '
-                'not "typeProperties.data_flow". Fix the flagged keys and retry — nothing was written to ADF.',
+        'resource wrapper, "properties") using camelCase keys — e.g. "typeProperties.dataFlow", '
+        'not "typeProperties.data_flow". Fix the flagged keys and retry — nothing was written to ADF.',
     }
-
 
 
 def _live(get) -> dict | None:
@@ -353,6 +351,7 @@ def _all_runs(query, run_filter, order_field: str) -> list:
 
 def _recent(days: float = 0, hours: float = 0, **filters) -> RunFilterParameters:
     """Run-query filter for the window that ends now and reaches back `days` + `hours`."""
-    now = datetime.now(timezone.utc)
-    return RunFilterParameters(last_updated_after=now - timedelta(days=days, hours=hours),
-                               last_updated_before=now, **filters)
+    now = datetime.now(UTC)
+    return RunFilterParameters(
+        last_updated_after=now - timedelta(days=days, hours=hours), last_updated_before=now, **filters
+    )

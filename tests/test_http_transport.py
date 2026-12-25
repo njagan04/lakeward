@@ -13,8 +13,12 @@ from mcp_adf import audit, http_transport
 from mcp_adf.server import server
 
 TOKEN = "t" * 40
-INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-        "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}}
+INIT = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}},
+}
 HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
 
 
@@ -69,11 +73,14 @@ class AuditTest(unittest.TestCase):
     def test_audit_records_the_caller_address(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(audit, "_LOG_DIR", Path(tmp)), client() as c:
             r = c.post("/mcp", json=INIT, headers=AUTH)
-            session = {**AUTH, "mcp-session-id": r.headers["mcp-session-id"],
-                       "mcp-protocol-version": "2025-06-18"}
+            session = {**AUTH, "mcp-session-id": r.headers["mcp-session-id"], "mcp-protocol-version": "2025-06-18"}
             c.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=session)
-            call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                    "params": {"name": "list_pipelines", "arguments": {}}}
+            call = {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": "list_pipelines", "arguments": {}},
+            }
             self.assertEqual(c.post("/mcp", json=call, headers=session).status_code, 200)
             entry = json.loads(next(Path(tmp).rglob("audit.jsonl")).read_text(encoding="utf-8"))
         self.assertEqual((entry["tool"], entry["client"]), ("list_pipelines", "testclient"))

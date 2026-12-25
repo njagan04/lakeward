@@ -86,11 +86,13 @@ def _caller() -> str | None:
 async def call_tool(name: str, arguments: dict) -> CallToolResult:
     fn = _TOOL_MAP.get(name)
     if fn is not None and name not in _ANNOTATIONS:
-        how = ("the server was started read-only (--read-only or ADF_MCP_READ_ONLY=1): the human "
-               "must remove that setting and start it with --allow-writes"
-               if _env_flag("ADF_MCP_READ_ONLY") or "--read-only" in sys.argv
-               else "writes are off by default: the human must restart the server with --allow-writes "
-               "(or ADF_MCP_ALLOW_WRITES=1)")
+        how = (
+            "the server was started read-only (--read-only or ADF_MCP_READ_ONLY=1): the human "
+            "must remove that setting and start it with --allow-writes"
+            if _env_flag("ADF_MCP_READ_ONLY") or "--read-only" in sys.argv
+            else "writes are off by default: the human must restart the server with --allow-writes "
+            "(or ADF_MCP_ALLOW_WRITES=1)"
+        )
         raise ValueError(f"{name} changes the factory, and write tools are off: {how}.")
     if fn is None:
         raise ValueError(f"Unknown tool: {name}")
@@ -116,7 +118,9 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
     try:
         result = await loop.run_in_executor(None, invoke)
     except Exception as exc:
-        _log_call_best_effort(name, arguments, mutating=mutating, client=caller,duration_ms=(time.monotonic() - start) * 1000, error=exc)
+        _log_call_best_effort(
+            name, arguments, mutating=mutating, client=caller, duration_ms=(time.monotonic() - start) * 1000, error=exc
+        )
         raise
     # Many tool functions signal a blocked write or a required human confirmation (e.g. the
     # pre-delete rollback gate) by returning an {"error": ...}/{"requires_confirmation": ...}
@@ -126,8 +130,14 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
     blocked = isinstance(result, dict) and "error" in result
     requires_confirmation = isinstance(result, dict) and result.get("requires_confirmation") is True
     _log_call_best_effort(
-        name, arguments, mutating=mutating, client=caller, duration_ms=(time.monotonic() - start) * 1000,
-        result=result, blocked=blocked, requires_confirmation=requires_confirmation,
+        name,
+        arguments,
+        mutating=mutating,
+        client=caller,
+        duration_ms=(time.monotonic() - start) * 1000,
+        result=result,
+        blocked=blocked,
+        requires_confirmation=requires_confirmation,
     )
     return CallToolResult(
         content=[TextContent(type="text", text=json.dumps(result))],
@@ -158,24 +168,42 @@ def _check_renamed_settings() -> None:
 def main() -> None:
     _check_renamed_settings()
     parser = argparse.ArgumentParser(prog="lakeward-adf", description="Azure Data Factory MCP server.")
-    parser.add_argument("--allow-writes", action="store_true",
-                        help="expose the tools that change the factory (off by default)")
-    parser.add_argument("--read-only", action="store_true", help="expose only read-only tools (overrides --allow-writes)")
-    parser.add_argument("--transport", choices=["stdio", "http"], default="stdio",
-                        help="stdio (started by an MCP client, the default) or http (self-hosted)")
-    parser.add_argument("--host", default="127.0.0.1",
-                        help="HTTP address to listen on (default 127.0.0.1; others need --behind-tls-proxy)")
+    parser.add_argument(
+        "--allow-writes", action="store_true", help="expose the tools that change the factory (off by default)"
+    )
+    parser.add_argument(
+        "--read-only", action="store_true", help="expose only read-only tools (overrides --allow-writes)"
+    )
+    parser.add_argument(
+        "--transport",
+        choices=["stdio", "http"],
+        default="stdio",
+        help="stdio (started by an MCP client, the default) or http (self-hosted)",
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="HTTP address to listen on (default 127.0.0.1; others need --behind-tls-proxy)",
+    )
     parser.add_argument("--port", type=int, default=8765, help="HTTP port (default 8765)")
-    parser.add_argument("--allowed-host", action="append", default=[], metavar="HOST[:PORT]",
-                        help="extra Host header to accept, e.g. the public name behind a proxy (repeatable)")
-    parser.add_argument("--behind-tls-proxy", action="store_true",
-                        help="allow a non-local --host because a TLS-terminating proxy sits in front")
+    parser.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[],
+        metavar="HOST[:PORT]",
+        help="extra Host header to accept, e.g. the public name behind a proxy (repeatable)",
+    )
+    parser.add_argument(
+        "--behind-tls-proxy",
+        action="store_true",
+        help="allow a non-local --host because a TLS-terminating proxy sits in front",
+    )
     args = parser.parse_args()
     _select_tools(_read_only(args.allow_writes, args.read_only))
     if args.transport == "http":
         from mcp_adf import http_transport
-        http_transport.serve(server, audit.STATE_DIR, args.port, args.host, args.allowed_host,
-                             args.behind_tls_proxy)
+
+        http_transport.serve(server, audit.STATE_DIR, args.port, args.host, args.allowed_host, args.behind_tls_proxy)
     else:
         asyncio.run(run())
 

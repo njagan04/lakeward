@@ -2,6 +2,7 @@
 The history tools every resource kind shares: create, update, list snapshots, rollback,
 back, forward. One engine; each kind is a `Kind` naming its SDK model and tool argument.
 """
+
 from mcp_adf.tools._checkpoints import _ensure_baseline, _list_snapshots, _navigate, _push_snapshot, _snapshot_dir
 from mcp_adf.tools._shared import _client, _live, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict
 
@@ -12,12 +13,12 @@ class Kind:
     `seen` is one tool call's scratch dict: what `read` saw, for `write`/`delete` to build on."""
 
     def __init__(self, label: str, arg: str, model, *, wrapped: bool = True):
-        self.label = label                      # "data flow": messages
-        self.arg = arg                          # "data_flow_name": the tool argument naming it
-        self.model = model                      # DataFlowResource
-        self.wrapped = wrapped                  # deserialize {"properties": definition}, not the flat dict
-        self.noun = label.replace(" ", "_")     # "data_flow": error codes; plus "s", the client's attribute
-        self.key = label.replace(" ", "")       # "dataflow": the snapshot folder
+        self.label = label  # "data flow": messages
+        self.arg = arg  # "data_flow_name": the tool argument naming it
+        self.model = model  # DataFlowResource
+        self.wrapped = wrapped  # deserialize {"properties": definition}, not the flat dict
+        self.noun = label.replace(" ", "_")  # "data_flow": error codes; plus "s", the client's attribute
+        self.key = label.replace(" ", "")  # "dataflow": the snapshot folder
 
     def stored(self, definition: dict | None) -> dict | None:
         """The definition as snapshots store and compare it."""
@@ -54,8 +55,16 @@ class Kind:
         return None
 
 
-def create(kind: Kind, name: str, factory_name: str, subscription_id: str, resource_group: str,
-           definition: dict, reason: str, state_name: str | None = None) -> dict:
+def create(
+    kind: Kind,
+    name: str,
+    factory_name: str,
+    subscription_id: str,
+    resource_group: str,
+    definition: dict,
+    reason: str,
+    state_name: str | None = None,
+) -> dict:
     target = (_client(subscription_id), resource_group, factory_name, name, {})
     if kind.read(*target) is not None:
         return {"error": f"{kind.noun}_already_exists", kind.arg: name}
@@ -65,16 +74,45 @@ def create(kind: Kind, name: str, factory_name: str, subscription_id: str, resou
     if error:
         return error
     # Recorded only once the create succeeded, so a refused create leaves no history.
-    _push_snapshot(kind.key, factory_name, name, definition=None, reason=reason,
-                   change_summary=f"{kind.label} did not exist", state_name="before-creation", action="create")
-    saved = _push_snapshot(kind.key, factory_name, name, definition=kind.written(created, name), reason=reason,
-                           change_summary=f"{kind.label} created", state_name=state_name or "created")
-    return {kind.arg: name, "created": True, "reason": reason, "saved_state_name": saved["state_name"],
-            "etag": created.etag}
+    _push_snapshot(
+        kind.key,
+        factory_name,
+        name,
+        definition=None,
+        reason=reason,
+        change_summary=f"{kind.label} did not exist",
+        state_name="before-creation",
+        action="create",
+    )
+    saved = _push_snapshot(
+        kind.key,
+        factory_name,
+        name,
+        definition=kind.written(created, name),
+        reason=reason,
+        change_summary=f"{kind.label} created",
+        state_name=state_name or "created",
+    )
+    return {
+        kind.arg: name,
+        "created": True,
+        "reason": reason,
+        "saved_state_name": saved["state_name"],
+        "etag": created.etag,
+    }
 
 
-def update(kind: Kind, name: str, factory_name: str, subscription_id: str, resource_group: str,
-           definition: dict, reason: str, change_summary: str, state_name: str | None = None) -> dict:
+def update(
+    kind: Kind,
+    name: str,
+    factory_name: str,
+    subscription_id: str,
+    resource_group: str,
+    definition: dict,
+    reason: str,
+    change_summary: str,
+    state_name: str | None = None,
+) -> dict:
     target = (_client(subscription_id), resource_group, factory_name, name, {})
     current = kind.read(*target)
     if current is None:
@@ -83,23 +121,50 @@ def update(kind: Kind, name: str, factory_name: str, subscription_id: str, resou
     error, updated = kind.write(*target, definition)
     if error:
         return error
-    saved = _push_snapshot(kind.key, factory_name, name, definition=kind.written(updated, name), reason=reason,
-                           change_summary=change_summary, state_name=state_name)
-    return {kind.arg: name, "updated": True, "reason": reason, "change_summary": change_summary,
-            "saved_state_name": saved["state_name"], "etag": updated.etag}
+    saved = _push_snapshot(
+        kind.key,
+        factory_name,
+        name,
+        definition=kind.written(updated, name),
+        reason=reason,
+        change_summary=change_summary,
+        state_name=state_name,
+    )
+    return {
+        kind.arg: name,
+        "updated": True,
+        "reason": reason,
+        "change_summary": change_summary,
+        "saved_state_name": saved["state_name"],
+        "etag": updated.etag,
+    }
 
 
 def snapshots(kind: Kind, name: str, factory_name: str, subscription_id: str, resource_group: str) -> dict:
     return {kind.arg: name, "states": _list_snapshots(kind.key, factory_name, name)}
 
 
-def move(kind: Kind, name: str, factory_name: str, subscription_id: str, resource_group: str,
-         reason: str, confirm_delete: bool = False, state_name: str | None = None,
-         direction: str | None = None) -> dict:
+def move(
+    kind: Kind,
+    name: str,
+    factory_name: str,
+    subscription_id: str,
+    resource_group: str,
+    reason: str,
+    confirm_delete: bool = False,
+    state_name: str | None = None,
+    direction: str | None = None,
+) -> dict:
     """rollback (to `state_name`), back or forward (one step in `direction`)."""
     target = (_client(subscription_id), resource_group, factory_name, name, {})
     return _navigate(
-        kind.key, factory_name, name, kind.arg, direction, reason, confirm_delete,
+        kind.key,
+        factory_name,
+        name,
+        kind.arg,
+        direction,
+        reason,
+        confirm_delete,
         delete_fn=lambda: kind.delete(*target),
         apply_fn=lambda definition: kind.write(*target, definition)[0],
         live_fn=lambda: kind.read(*target),
@@ -110,7 +175,15 @@ def move(kind: Kind, name: str, factory_name: str, subscription_id: str, resourc
 def tools(kind: Kind) -> tuple:
     """The six history tools of one kind, called with the tool's own arguments:
     create, update, list snapshots, rollback, back, forward."""
+
     def bind(fn, **fixed):
         return lambda **args: fn(kind, args.pop(kind.arg), **args, **fixed)
-    return bind(create), bind(update), bind(snapshots), bind(move), bind(move, direction="back"), \
-        bind(move, direction="forward")
+
+    return (
+        bind(create),
+        bind(update),
+        bind(snapshots),
+        bind(move),
+        bind(move, direction="back"),
+        bind(move, direction="forward"),
+    )

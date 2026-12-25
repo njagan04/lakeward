@@ -2,7 +2,7 @@ import hashlib
 import json
 import os
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Runtime state (audit logs, rollback snapshots) lives outside the package so it survives
@@ -21,8 +21,13 @@ _SECRET_KEY = re.compile(
 # user:password@ in URLs, e.g. in an error message or a non-secret field.
 _SECRET_TEXT = [
     # key=value / key: value, any prefix (client_secret, db_password), quoted or not
-    (re.compile(r"""(?i)([\w-]*(?:password|passwd|pwd|accountkey|accesskey|api[_-]?key|secret|token|sig)"""
-                r"""["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^;&\s"',}]+)"""), r"\1[REDACTED]"),
+    (
+        re.compile(
+            r"""(?i)([\w-]*(?:password|passwd|pwd|accountkey|accesskey|api[_-]?key|secret|token|sig)"""
+            r"""["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^;&\s"',}]+)"""
+        ),
+        r"\1[REDACTED]",
+    ),
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer [REDACTED]"),
     # everything before the last @ of a URL's authority: user:pass@, :pass@, token@
     (re.compile(r"""(?i)(\b[a-z][a-z0-9+.-]*://)[^/\s?#"']+@"""), r"\1[REDACTED]@"),
@@ -47,10 +52,10 @@ def redact(value, _named_secret: bool = False):
     if isinstance(value, dict):
         if str(value.get("type", "")).lower() == "securestring":
             return {k: (v if k == "type" else REDACTED) for k, v in value.items()}
-        named = _named_secret or any(
-            isinstance(value.get(n), str) and _SECRET_KEY.search(value[n]) for n in _NAME_KEYS)
+        named = _named_secret or any(isinstance(value.get(n), str) and _SECRET_KEY.search(value[n]) for n in _NAME_KEYS)
         return {
-            k: REDACTED if v not in (None, "") and (_SECRET_KEY.search(str(k)) or (named and k in _VALUE_KEYS))
+            k: REDACTED
+            if v not in (None, "") and (_SECRET_KEY.search(str(k)) or (named and k in _VALUE_KEYS))
             else redact(v, named)
             for k, v in value.items()
         }
@@ -88,9 +93,18 @@ def _error(error: BaseException) -> dict:
     return {k: v for k, v in (("type", type(error).__name__), ("code", code), ("status", status)) if v is not None}
 
 
-def log_call(name: str, arguments: dict, *, mutating: bool, duration_ms: float,
-             result: dict | None = None, error: BaseException | None = None,
-             blocked: bool = False, requires_confirmation: bool = False, client: str | None = None) -> None:
+def log_call(
+    name: str,
+    arguments: dict,
+    *,
+    mutating: bool,
+    duration_ms: float,
+    result: dict | None = None,
+    error: BaseException | None = None,
+    blocked: bool = False,
+    requires_confirmation: bool = False,
+    client: str | None = None,
+) -> None:
     """Appends one audit entry to logs/<YYYY-MM-DD>/audit.jsonl.
 
     The log records what was done, not the data it was done with: a `definition` argument
@@ -104,7 +118,7 @@ def log_call(name: str, arguments: dict, *, mutating: bool, duration_ms: float,
     pre-delete rollback confirmation gate) from an actual successful mutation. Without
     these, both outcomes were previously indistinguishable from success under "result".
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     day_dir = _LOG_DIR / now.strftime("%Y-%m-%d")
     day_dir.mkdir(parents=True, exist_ok=True)
 

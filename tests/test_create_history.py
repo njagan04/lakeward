@@ -27,12 +27,28 @@ class CreateHistoryTest(unittest.TestCase):
         cases = [
             ("pipeline", "pipeline_name", pipelines.create_pipeline, self.client.pipelines, {"activities": []}),
             ("dataset", "dataset_name", datasets.create_dataset, self.client.datasets, {"type": "Json"}),
-            ("dataflow", "data_flow_name", data_flows.create_data_flow, self.client.data_flows, {"type": "MappingDataFlow"}),
+            (
+                "dataflow",
+                "data_flow_name",
+                data_flows.create_data_flow,
+                self.client.data_flows,
+                {"type": "MappingDataFlow"},
+            ),
             ("trigger", "trigger_name", triggers.create_trigger, self.client.triggers, {"type": "ScheduleTrigger"}),
-            ("linkedservice", "service_name", linked_services.create_linked_service, self.client.linked_services,
-             {"type": "RestService"}),
-            ("globalparameter", "global_parameter_name", global_parameters.create_global_parameter, self.client.global_parameters,
-             {"type": "String", "value": "dev"}),
+            (
+                "linkedservice",
+                "service_name",
+                linked_services.create_linked_service,
+                self.client.linked_services,
+                {"type": "RestService"},
+            ),
+            (
+                "globalparameter",
+                "global_parameter_name",
+                global_parameters.create_global_parameter,
+                self.client.global_parameters,
+                {"type": "String", "value": "dev"},
+            ),
         ]
         for kind, arg, create, api, definition in cases:
             with self.subTest(kind=kind):
@@ -50,7 +66,9 @@ class CreateHistoryTest(unittest.TestCase):
         cp._push_snapshot(*target, definition=None, reason="previous", action="create", state_name="absent")
         before = cp._list_snapshots(*target)
         masked = {"type": "SecureString", "value": "**********"}
-        result = linked_services.create_linked_service(service_name="service", definition={"password": masked}, **TARGET)
+        result = linked_services.create_linked_service(
+            service_name="service", definition={"password": masked}, **TARGET
+        )
         self.assertEqual(result["error"], "masked_secret")
         self.client.linked_services.create_or_update.assert_not_called()
         self.assertEqual(cp._list_snapshots(*target), before)
@@ -63,7 +81,8 @@ class CreateHistoryTest(unittest.TestCase):
         error.status_code = 412
         api.create_or_update.side_effect = error
         result = global_parameters.create_global_parameter(
-            global_parameter_name="env", definition={"type": "String", "value": "dev"}, **TARGET)
+            global_parameter_name="env", definition={"type": "String", "value": "dev"}, **TARGET
+        )
         self.assertEqual(result["error"], "conflict")
         self.assertEqual(cp._list_snapshots("globalparameter", "f1", "env"), [])
 
@@ -78,12 +97,15 @@ class CreateHistoryTest(unittest.TestCase):
         api = self.client.pipelines
         api.get.side_effect = ResourceNotFoundError("absent")
         api.create_or_update.return_value.serialize.return_value = {"properties": {"activities": []}}
-        result = pipelines.create_pipeline(pipeline_name="new", definition={"activities": []}, state_name="first", **TARGET)
+        result = pipelines.create_pipeline(
+            pipeline_name="new", definition={"activities": []}, state_name="first", **TARGET
+        )
         self.assertEqual(result["saved_state_name"], "first")
         target = ("pipeline", "f1", "new")
         entries = cp._list_snapshots(*target)
-        self.assertEqual([(e["state_name"], e["action"]) for e in entries],
-                         [("before-creation", "create"), ("first", "exists")])
+        self.assertEqual(
+            [(e["state_name"], e["action"]) for e in entries], [("before-creation", "create"), ("first", "exists")]
+        )
         self.assertEqual(cp._read_cursor(*target, entries), 2)
         self.assertEqual(cp._find_snapshot(*target, "first")["definition"], {"activities": []})
 

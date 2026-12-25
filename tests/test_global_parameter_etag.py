@@ -8,7 +8,8 @@ from unittest import mock
 
 from azure.core.exceptions import HttpResponseError
 
-from mcp_adf.tools import _versioned, _checkpoints as cp
+from mcp_adf.tools import _checkpoints as cp
+from mcp_adf.tools import _versioned
 from mcp_adf.tools import global_parameters as gp
 
 TARGET = dict(factory_name="f1", subscription_id="s", resource_group="rg")
@@ -23,20 +24,28 @@ class GlobalParameterEtagTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        for patcher in (mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name)), mock.patch.object(gp, "_client"),
-                        # the shared history tools call the same client
-                        mock.patch.object(_versioned, "_client", new_callable=lambda: gp._client)):
+        for patcher in (
+            mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name)),
+            mock.patch.object(gp, "_client"),
+            # the shared history tools call the same client
+            mock.patch.object(_versioned, "_client", new_callable=lambda: gp._client),
+        ):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.client = gp._client.return_value
         self.client.global_parameters.get.return_value = live_resource(LIVE, '"etag-1"')
         self.client.global_parameters.create_or_update.side_effect = lambda rg, f, n, res, headers: live_resource(
-            {**LIVE, "env": {"type": "String", "value": "dev"}}, '"etag-2"')
+            {**LIVE, "env": {"type": "String", "value": "dev"}}, '"etag-2"'
+        )
 
     def update(self):
         return gp.update_global_parameter_definition(
-            global_parameter_name="env", definition={"type": "String", "value": "dev"},
-            reason="r", change_summary="c", **TARGET)
+            global_parameter_name="env",
+            definition={"type": "String", "value": "dev"},
+            reason="r",
+            change_summary="c",
+            **TARGET,
+        )
 
     def test_write_sends_the_etag_it_read(self):
         self.assertNotIn("error", self.update())
@@ -45,8 +54,10 @@ class GlobalParameterEtagTest(unittest.TestCase):
 
     def test_write_uses_the_etag_of_the_read_it_snapshotted(self):
         # Someone edits the set after our read: a second read would hide that edit.
-        self.client.global_parameters.get.side_effect = [live_resource(LIVE, '"etag-1"'),
-                                                         live_resource(LIVE, '"etag-other"')]
+        self.client.global_parameters.get.side_effect = [
+            live_resource(LIVE, '"etag-1"'),
+            live_resource(LIVE, '"etag-other"'),
+        ]
         self.update()
         self.assertEqual(self.client.global_parameters.get.call_count, 1)
         headers = self.client.global_parameters.create_or_update.call_args.kwargs["headers"]
@@ -78,8 +89,9 @@ class GlobalParameterEtagTest(unittest.TestCase):
 
     def test_first_parameter_requires_that_none_exist_yet(self):
         self.client.global_parameters.get.side_effect = gp.ResourceNotFoundError("none")
-        gp.create_global_parameter(global_parameter_name="env", definition={"type": "String", "value": "dev"},
-                                   reason="r", **TARGET)
+        gp.create_global_parameter(
+            global_parameter_name="env", definition={"type": "String", "value": "dev"}, reason="r", **TARGET
+        )
         headers = self.client.global_parameters.create_or_update.call_args.kwargs["headers"]
         self.assertEqual(headers, {"If-None-Match": "*"})
 

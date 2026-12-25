@@ -33,14 +33,21 @@ class _LinkedService(Kind):
         return None
 
 
-(create_linked_service, update_linked_service_definition, list_linked_service_snapshots,
- rollback_linked_service_definition, back_linked_service_definition, forward_linked_service_definition) = tools(
-    _LinkedService("linked service", "service_name", LinkedServiceResource))
+(
+    create_linked_service,
+    update_linked_service_definition,
+    list_linked_service_snapshots,
+    rollback_linked_service_definition,
+    back_linked_service_definition,
+    forward_linked_service_definition,
+) = tools(_LinkedService("linked service", "service_name", LinkedServiceResource))
 
 
 def get_linked_service(
-    service_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
+    service_name: str,
+    factory_name: str,
+    subscription_id: str,
+    resource_group: str,
 ) -> dict:
     """
     Evidence loop — name and type only (e.g. "AzureSqlDatabase"). Does NOT include the
@@ -58,7 +65,8 @@ def get_linked_service(
 
 def list_linked_services(
     factory_name: str,
-    subscription_id: str, resource_group: str,
+    subscription_id: str,
+    resource_group: str,
 ) -> dict:
     """
     Factory-wide linked-service sweep, vs. get_linked_service's single lookup. Useful when
@@ -69,15 +77,16 @@ def list_linked_services(
     services = client.linked_services.list_by_factory(resource_group, factory_name)
     return {
         "linked_services": [
-            {"name": s.name, "type": s.properties.type if s.properties else "unknown"}
-            for s in services
+            {"name": s.name, "type": s.properties.type if s.properties else "unknown"} for s in services
         ]
     }
 
 
 def get_linked_service_definition_raw(
-    service_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
+    service_name: str,
+    factory_name: str,
+    subscription_id: str,
+    resource_group: str,
 ) -> dict:
     """
     Full linked-service definition — the actual configured host/port/connection string
