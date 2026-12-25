@@ -291,6 +291,14 @@ def get_activity_run_error(
     )
 
 
+def _activity_runs(client, resource_group: str, factory_name: str, run_id: str, days: float) -> list:
+    """Every activity run of one pipeline run updated in the last `days` days, newest first."""
+    return _all_runs(
+        lambda p: client.activity_runs.query_by_pipeline_run(resource_group, factory_name, run_id, p),
+        _recent(days=days), "ActivityRunStart",
+    )
+
+
 def list_activity_runs(
     run_id: str, factory_name: str,
     subscription_id: str, resource_group: str,
@@ -305,11 +313,7 @@ def list_activity_runs(
     input/output for just the activities that matter.
     """
     client = _client(subscription_id)
-    activity_filter = _recent(days=days)
-    activities = _all_runs(
-        lambda p: client.activity_runs.query_by_pipeline_run(resource_group, factory_name, run_id, p),
-        activity_filter, "ActivityRunStart",
-    )
+    activities = _activity_runs(client, resource_group, factory_name, run_id, days)
     return {
         "run_id": run_id,
         "activities": [
@@ -348,11 +352,7 @@ def get_activity_run_io(
     leaf/execution_path, so this is a natural follow-up call, not a fresh lookup.
     """
     client = _client(subscription_id)
-    activity_filter = _recent(days=days)
-    activities = _all_runs(
-        lambda p: client.activity_runs.query_by_pipeline_run(resource_group, factory_name, run_id, p),
-        activity_filter, "ActivityRunStart",
-    )
+    activities = _activity_runs(client, resource_group, factory_name, run_id, days)
     for a in activities:
         if a.activity_run_id == activity_run_id:
             return {
