@@ -5,7 +5,7 @@ from azure.mgmt.datafactory import DataFactoryManagementClient
 from azure.mgmt.datafactory.models import PipelineResource, RunFilterParameters, RunQueryFilter
 
 from mcp_adf.tools._checkpoints import _ensure_baseline, _record_drift, _find_snapshot, _list_snapshots, _navigate, _push_snapshot
-from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict, _live, _all_runs
+from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict, _live, _all_runs, _recent
 
 
 def list_pipelines(
@@ -305,11 +305,7 @@ def list_activity_runs(
     input/output for just the activities that matter.
     """
     client = _client(subscription_id)
-    now = datetime.now(timezone.utc)
-    activity_filter = RunFilterParameters(
-        last_updated_after=now - timedelta(days=days),
-        last_updated_before=now,
-    )
+    activity_filter = _recent(days=days)
     activities = _all_runs(
         lambda p: client.activity_runs.query_by_pipeline_run(resource_group, factory_name, run_id, p),
         activity_filter, "ActivityRunStart",
@@ -352,11 +348,7 @@ def get_activity_run_io(
     leaf/execution_path, so this is a natural follow-up call, not a fresh lookup.
     """
     client = _client(subscription_id)
-    now = datetime.now(timezone.utc)
-    activity_filter = RunFilterParameters(
-        last_updated_after=now - timedelta(days=days),
-        last_updated_before=now,
-    )
+    activity_filter = _recent(days=days)
     activities = _all_runs(
         lambda p: client.activity_runs.query_by_pipeline_run(resource_group, factory_name, run_id, p),
         activity_filter, "ActivityRunStart",
@@ -404,12 +396,8 @@ def get_pipeline_run_history(
 ) -> dict:
     """Evidence loop — recent run patterns for a pipeline."""
     client = _client(subscription_id)
-    now = datetime.now(timezone.utc)
-    run_filter = RunFilterParameters(
-        last_updated_after=now - timedelta(days=days),
-        last_updated_before=now,
-        filters=[RunQueryFilter(operand="PipelineName", operator="Equals", values=[pipeline_name])],
-    )
+    run_filter = _recent(days=days, filters=[RunQueryFilter(operand="PipelineName", operator="Equals",
+                                                            values=[pipeline_name])])
     runs = _all_runs(lambda p: client.pipeline_runs.query_by_factory(resource_group, factory_name, p), run_filter, "RunStart")
     return {
         "runs": [
@@ -426,11 +414,7 @@ def list_pipeline_runs(
 ) -> dict:
     """Factory-wide run sweep — every pipeline's runs in the window, like ADF Studio's Monitor tab."""
     client = _client(subscription_id)
-    now = datetime.now(timezone.utc)
-    run_filter = RunFilterParameters(
-        last_updated_after=now - timedelta(hours=hours),
-        last_updated_before=now,
-    )
+    run_filter = _recent(hours=hours)
     runs = _all_runs(lambda p: client.pipeline_runs.query_by_factory(resource_group, factory_name, p), run_filter, "RunStart")
     return {
         "runs": [
