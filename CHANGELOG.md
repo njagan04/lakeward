@@ -2,7 +2,7 @@
 
 Notable changes to Lakeward, newest first. Versions follow [semantic versioning](https://semver.org/); the format follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.1.1] - Unreleased
+## [0.1.1] - 2026-12-25
 
 ### Added
 - **HTTP mode** for self-hosting a server for a chatbot or agent: `--transport http` serves MCP at `/mcp` on localhost, every request needs a bearer token, another address needs a TLS proxy in front (`--host`, `--allowed-host`, `--behind-tls-proxy`), and `Host`/`Origin` are checked against DNS rebinding. The audit log records each caller's address.
@@ -15,6 +15,8 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 - Starting or stopping a trigger no longer makes its next change record a false outside-edit (#16).
 - `get_pipeline_definition` now shows which pipeline an `ExecutePipeline` activity runs.
 - The Azure SDK's escape-sequence warnings no longer fill the client's server log on first start.
+- `get_activity_run_error` diagnoses the failed run at the requested event time, not the latest failure in the window, so a later failure or an automatic retry is no longer reported instead (#15; thanks @Sonike, #18).
+- The HTTP mode's token file is created readable only by its owner, with no moment where others can read it.
 
 ### Changed
 - The README installs from PyPI.
