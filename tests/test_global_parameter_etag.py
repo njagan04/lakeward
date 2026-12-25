@@ -8,7 +8,8 @@ from unittest import mock
 
 from azure.core.exceptions import HttpResponseError
 
-from mcp_adf.tools import _versioned, _checkpoints as cp
+from mcp_adf.tools import _checkpoints as cp
+from mcp_adf.tools import _versioned
 from mcp_adf.tools import global_parameters as gp
 
 TARGET = dict(factory_name="f1", subscription_id="s", resource_group="rg")

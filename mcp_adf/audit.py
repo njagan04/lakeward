@@ -2,7 +2,7 @@ import hashlib
 import json
 import os
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Runtime state (audit logs, rollback snapshots) lives outside the package so it survives
@@ -104,7 +104,7 @@ def log_call(name: str, arguments: dict, *, mutating: bool, duration_ms: float,
     pre-delete rollback confirmation gate) from an actual successful mutation. Without
     these, both outcomes were previously indistinguishable from success under "result".
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     day_dir = _LOG_DIR / now.strftime("%Y-%m-%d")
     day_dir.mkdir(parents=True, exist_ok=True)
 

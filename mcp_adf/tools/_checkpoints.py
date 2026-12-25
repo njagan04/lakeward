@@ -2,7 +2,7 @@ import hashlib
 import json
 import re
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from mcp_adf.audit import STATE_DIR
@@ -128,7 +128,7 @@ def _push_snapshot(
         "sequence": sequence,
         "state_name": state_name or _slugify(change_summary or reason),
         "action": action,
-        "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "timestamp": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC"),
         "reason": reason,
         "change_summary": change_summary,
         "hash": digest,

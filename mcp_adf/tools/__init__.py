@@ -1,7 +1,6 @@
 from collections.abc import Callable
 
 from mcp_adf import schemas
-
 from mcp_adf.tools import (
     data_flows,
     datasets,
