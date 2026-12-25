@@ -15,9 +15,13 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 - Starting or stopping a trigger no longer makes its next change record a false outside-edit (#16).
 - `get_pipeline_definition` now shows which pipeline an `ExecutePipeline` activity runs.
 - The Azure SDK's escape-sequence warnings no longer fill the client's server log on first start.
+- A refused `create_*` (a bad definition or a masked secret) no longer leaves a `before-creation` checkpoint behind.
+- `update_*` on a resource that doesn't exist returns `<kind>_not_found` instead of an Azure error.
 
 ### Changed
 - The README installs from PyPI.
+- `rollback_*` moves to the named checkpoint the way `back_*` and `forward_*` do, and returns `moved_to`, instead of adding a copy of it to the history.
+- One shared engine runs the history tools (create, update, snapshots, rollback, back, forward) of every resource kind (about 1,300 fewer lines).
 
 ## [0.1.0] - 2026-12-24
 

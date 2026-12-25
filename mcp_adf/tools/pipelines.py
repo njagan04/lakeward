@@ -1,11 +1,16 @@
 from datetime import datetime, timedelta, timezone
 
-from azure.core.exceptions import ResourceNotFoundError
 from azure.mgmt.datafactory import DataFactoryManagementClient
 from azure.mgmt.datafactory.models import PipelineResource, RunFilterParameters, RunQueryFilter
 
-from mcp_adf.tools._checkpoints import _ensure_baseline, _record_drift, _find_snapshot, _list_snapshots, _navigate, _push_snapshot
-from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict, _live, _all_runs, _recent
+from mcp_adf.tools._shared import _client, _to_wire_dict, _all_runs, _recent
+from mcp_adf.tools._versioned import Kind, tools
+
+# Pipelines deserialize from the flat definition: wrapped in "properties", the SDK drops
+# each activity's "type".
+(create_pipeline, update_pipeline_definition, list_pipeline_snapshots, rollback_pipeline_definition,
+ back_pipeline_definition, forward_pipeline_definition) = tools(
+    Kind("pipeline", "pipeline_name", PipelineResource, wrapped=False))
 
 
 def list_pipelines(
@@ -16,67 +21,6 @@ def list_pipelines(
     client = _client(subscription_id)
     pipelines = client.pipelines.list_by_factory(resource_group, factory_name)
     return {"pipelines": [p.name for p in pipelines]}
-
-
-def create_pipeline(
-    pipeline_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
-    definition: dict,
-    reason: str,
-    state_name: str | None = None,
-) -> dict:
-    """
-    Creates a brand-new pipeline. Fails with an explicit error if a pipeline with this
-    name already exists — use update_pipeline_definition to modify an existing pipeline
-    instead. Records two checkpoints in this pipeline's history: "before-creation" (the
-    resource didn't exist — rollback here deletes it) and one for the just-created content,
-    named `state_name` if given (default "created") — so list_pipeline_snapshots and
-    rollback_pipeline_definition work on it from the start, same as any updated pipeline.
-
-    `definition` accepts either shape:
-      - the flat shape get_pipeline_definition_raw/update_pipeline_definition use
-        (activities/parameters/description/... at the top level), or
-      - the ARM / Data Factory Studio export shape
-        ({"name": ..., "properties": {"activities": [...], ...}}) — if a "properties"
-        key is present, its contents are used and the wrapper (including its own "name")
-        is discarded. `pipeline_name` is always what determines the actual name created.
-    """
-    client = _client(subscription_id)
-
-    try:
-        client.pipelines.get(resource_group, factory_name, pipeline_name)
-        return {"error": "pipeline_already_exists", "pipeline_name": pipeline_name}
-    except ResourceNotFoundError:
-        pass
-
-    _push_snapshot(
-        "pipeline", factory_name, pipeline_name,
-        definition=None, reason=reason, change_summary="pipeline did not exist",
-        state_name="before-creation", action="create",
-    )
-
-    properties = definition.get("properties", definition)
-    error = _reject_if_dropped_fields(properties, PipelineResource, "pipeline")
-    if error:
-        return error
-    pipeline_resource = PipelineResource.deserialize(properties)
-    error = _reject_if_miscased(pipeline_resource, "pipeline")
-    if error:
-        return error
-    created = client.pipelines.create_or_update(resource_group, factory_name, pipeline_name, pipeline_resource)
-
-    saved = _push_snapshot(
-        "pipeline", factory_name, pipeline_name,
-        definition=_to_wire_dict(created), reason=reason, change_summary="pipeline created",
-        state_name=state_name or "created",
-    )
-    return {
-        "pipeline_name": pipeline_name,
-        "created": True,
-        "reason": reason,
-        "saved_state_name": saved["state_name"],
-        "etag": created.etag,
-    }
 
 
 def _get_failed_activities_for_run(
@@ -537,193 +481,6 @@ def get_pipeline_definition_raw(
     client = _client(subscription_id)
     pipeline = client.pipelines.get(resource_group, factory_name, pipeline_name)
     return _to_wire_dict(pipeline)
-
-
-def update_pipeline_definition(
-    pipeline_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
-    definition: dict,
-    reason: str,
-    change_summary: str,
-    state_name: str | None = None,
-) -> dict:
-    """
-    Overwrites the pipeline's full definition (ADF has no "patch one activity" API —
-    create_or_update replaces the whole activities array). If this pipeline has no history
-    yet, its as-found content is captured as an "initial" checkpoint first. After applying
-    the change, the NEW (resulting) content is pushed as a named checkpoint — so
-    `state_name` (or its default, a slug of `change_summary`) always names the state you're
-    moving TO, and rollback_pipeline_definition(state_name=<that name>) restores exactly
-    this resulting content, not what came before it.
-
-    `definition` should be get_pipeline_definition_raw's output with your edits applied
-    (e.g. a new Wait activity inserted with dependsOn rewired to the correct predecessor).
-    """
-    client = _client(subscription_id)
-    current = client.pipelines.get(resource_group, factory_name, pipeline_name)
-    _ensure_baseline("pipeline", factory_name, pipeline_name, _to_wire_dict(current), reason)
-
-    error = _reject_if_dropped_fields(definition, PipelineResource, "pipeline")
-    if error:
-        return error
-    pipeline_resource = PipelineResource.deserialize(definition)
-    error = _reject_if_miscased(pipeline_resource, "pipeline")
-    if error:
-        return error
-    updated = client.pipelines.create_or_update(resource_group, factory_name, pipeline_name, pipeline_resource)
-
-    saved = _push_snapshot(
-        "pipeline", factory_name, pipeline_name,
-        definition=_to_wire_dict(updated), reason=reason, change_summary=change_summary,
-        state_name=state_name,
-    )
-    return {
-        "pipeline_name": pipeline_name,
-        "updated": True,
-        "reason": reason,
-        "change_summary": change_summary,
-        "saved_state_name": saved["state_name"],
-        "etag": updated.etag,
-    }
-
-
-def list_pipeline_snapshots(
-    pipeline_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
-) -> dict:
-    """
-    Lists every named checkpoint saved for this pipeline (state_name, timestamp, reason,
-    change_summary), oldest first. Query this to see what's available before calling
-    rollback_pipeline_definition with a specific state_name.
-    """
-    return {"pipeline_name": pipeline_name, "states": _list_snapshots("pipeline", factory_name, pipeline_name)}
-
-
-def rollback_pipeline_definition(
-    pipeline_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
-    reason: str,
-    state_name: str,
-    confirm_delete: bool = False,
-) -> dict:
-    """
-    Jumps directly to any named checkpoint from list_pipeline_snapshots, regardless of
-    where it sits in history — nothing is ever deleted. For simple one-step undo/redo
-    without needing a state_name, use back_pipeline_definition / forward_pipeline_definition
-    instead.
-
-    If the target checkpoint predates the pipeline's creation, applying it means DELETING
-    the live pipeline — this returns {"requires_confirmation": true} instead of deleting;
-    call again with confirm_delete=true only after the human has agreed to that.
-    """
-    client = _client(subscription_id)
-
-    target = _find_snapshot("pipeline", factory_name, pipeline_name, state_name)
-    if target is None:
-        return {"error": "state_not_found", "pipeline_name": pipeline_name, "state_name": state_name}
-    _record_drift("pipeline", factory_name, pipeline_name, _live(lambda: client.pipelines.get(resource_group, factory_name, pipeline_name)))
-
-    if target["action"] == "create":
-        if not confirm_delete:
-            return {
-                "requires_confirmation": True,
-                "would": "delete",
-                "pipeline_name": pipeline_name,
-                "target_state": target["state_name"],
-                "message": (
-                    f"'{target['state_name']}' predates this pipeline's creation — rolling back to it "
-                    "means DELETING the live pipeline in Azure. Ask the human before proceeding; "
-                    "call again with confirm_delete=true only after they agree."
-                ),
-            }
-        client.pipelines.delete(resource_group, factory_name, pipeline_name)
-        _push_snapshot(
-            "pipeline", factory_name, pipeline_name,
-            definition=None, reason=reason, change_summary=f"rolled back to '{target['state_name']}'",
-            state_name=target["state_name"], action="create",
-        )
-        return {"pipeline_name": pipeline_name, "rolled_back_to": target["state_name"], "deleted": True, "reason": reason}
-
-    error = _reject_if_dropped_fields(target["definition"], PipelineResource, "pipeline")
-    if error:
-        return error
-    pipeline_resource = PipelineResource.deserialize(target["definition"])
-    error = _reject_if_miscased(pipeline_resource, "pipeline")
-    if error:
-        return error
-    updated = client.pipelines.create_or_update(resource_group, factory_name, pipeline_name, pipeline_resource)
-    _push_snapshot(
-        "pipeline", factory_name, pipeline_name,
-        definition=_to_wire_dict(updated), reason=reason, change_summary=f"rolled back to '{target['state_name']}'",
-        state_name=target["state_name"],
-    )
-    return {"pipeline_name": pipeline_name, "rolled_back_to": target["state_name"], "reason": reason}
-
-
-def _pipeline_navigate(
-    pipeline_name: str, factory_name: str, subscription_id: str, resource_group: str,
-    reason: str, direction: str, confirm_delete: bool,
-) -> dict:
-    client = _client(subscription_id)
-
-    def apply(definition: dict) -> dict | None:
-        error = _reject_if_dropped_fields(definition, PipelineResource, "pipeline")
-        if error:
-            return error
-        pipeline_resource = PipelineResource.deserialize(definition)
-        error = _reject_if_miscased(pipeline_resource, "pipeline")
-        if error:
-            return error
-        client.pipelines.create_or_update(resource_group, factory_name, pipeline_name, pipeline_resource)
-        return None
-
-    return _navigate(
-        "pipeline", factory_name, pipeline_name, "pipeline_name", direction, reason, confirm_delete,
-        delete_fn=lambda: client.pipelines.delete(resource_group, factory_name, pipeline_name),
-        live_fn=lambda: _live(lambda: client.pipelines.get(resource_group, factory_name, pipeline_name)),
-        apply_fn=apply,
-    )
-
-
-def back_pipeline_definition(
-    pipeline_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
-    reason: str,
-    confirm_delete: bool = False,
-) -> dict:
-    """
-    Moves one step back through this pipeline's history, like `git checkout HEAD~1` —
-    the history log itself is untouched, only which checkpoint the live pipeline currently
-    matches moves. Call forward_pipeline_definition to step forward again afterwards;
-    repeated back/forward calls walk the full log correctly in either direction, and
-    nothing is ever lost by moving.
-
-    If the step back lands on a point before this pipeline existed, applying it means
-    DELETING the live pipeline — this returns {"requires_confirmation": true} instead of
-    deleting; call again with confirm_delete=true only after the human has agreed to that.
-    """
-    return _pipeline_navigate(
-        pipeline_name, factory_name, subscription_id, resource_group,
-        reason, "back", confirm_delete,
-    )
-
-
-def forward_pipeline_definition(
-    pipeline_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
-    reason: str,
-    confirm_delete: bool = False,
-) -> dict:
-    """
-    Moves one step forward through this pipeline's history, like `git checkout HEAD@{1}` —
-    the mirror of back_pipeline_definition. Only available after a previous back step;
-    returns {"error": "no_later_state_available"} if the cursor is already at the newest
-    checkpoint. See back_pipeline_definition for the confirm_delete behavior.
-    """
-    return _pipeline_navigate(
-        pipeline_name, factory_name, subscription_id, resource_group,
-        reason, "forward", confirm_delete,
-    )
 
 
 def cancel_pipeline_run(

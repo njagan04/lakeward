@@ -8,7 +8,7 @@ from unittest import mock
 
 from azure.core.exceptions import HttpResponseError
 
-from mcp_adf.tools import _checkpoints as cp
+from mcp_adf.tools import _versioned, _checkpoints as cp
 from mcp_adf.tools import global_parameters as gp
 
 TARGET = dict(factory_name="f1", subscription_id="s", resource_group="rg")
@@ -23,7 +23,9 @@ class GlobalParameterEtagTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        for patcher in (mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name)), mock.patch.object(gp, "_client")):
+        for patcher in (mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name)), mock.patch.object(gp, "_client"),
+                        # the shared history tools call the same client
+                        mock.patch.object(_versioned, "_client", new_callable=lambda: gp._client)):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.client = gp._client.return_value
@@ -38,6 +40,23 @@ class GlobalParameterEtagTest(unittest.TestCase):
 
     def test_write_sends_the_etag_it_read(self):
         self.assertNotIn("error", self.update())
+        headers = self.client.global_parameters.create_or_update.call_args.kwargs["headers"]
+        self.assertEqual(headers, {"If-Match": '"etag-1"'})
+
+    def test_write_uses_the_etag_of_the_read_it_snapshotted(self):
+        # Someone edits the set after our read: a second read would hide that edit.
+        self.client.global_parameters.get.side_effect = [live_resource(LIVE, '"etag-1"'),
+                                                         live_resource(LIVE, '"etag-other"')]
+        self.update()
+        self.assertEqual(self.client.global_parameters.get.call_count, 1)
+        headers = self.client.global_parameters.create_or_update.call_args.kwargs["headers"]
+        self.assertEqual(headers, {"If-Match": '"etag-1"'})
+
+    def test_back_sends_the_etag_it_read(self):
+        self.update()
+        self.client.global_parameters.get.reset_mock()
+        gp.back_global_parameter_definition(global_parameter_name="env", reason="undo", **TARGET)
+        self.assertEqual(self.client.global_parameters.get.call_count, 1)
         headers = self.client.global_parameters.create_or_update.call_args.kwargs["headers"]
         self.assertEqual(headers, {"If-Match": '"etag-1"'})
 
