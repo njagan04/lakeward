@@ -21,9 +21,7 @@ class CheckpointEngineTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def push(self, definition, state_name):
-        return cp._push_snapshot(
-            KIND, FACTORY, NAME, definition=definition, reason="test", state_name=state_name
-        )
+        return cp._push_snapshot(KIND, FACTORY, NAME, definition=definition, reason="test", state_name=state_name)
 
     def test_identical_content_reuses_one_blob(self):
         a1, _, a2 = self.push(A, "a"), self.push(B, "b"), self.push(A, "a-again")

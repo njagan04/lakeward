@@ -78,8 +78,9 @@ def _delete_all(client, resource_group: str, factory_name: str, properties: dict
     if not etag:
         return dict(_CONFLICT)
     try:
-        client.global_parameters.delete(resource_group, factory_name, _DEFAULT_RESOURCE_NAME,
-                                        headers={"If-Match": etag})
+        client.global_parameters.delete(
+            resource_group, factory_name, _DEFAULT_RESOURCE_NAME, headers={"If-Match": etag}
+        )
     except HttpResponseError as exc:
         if exc.status_code == 412:
             return dict(_CONFLICT)
@@ -89,7 +90,8 @@ def _delete_all(client, resource_group: str, factory_name: str, properties: dict
 
 def list_global_parameters(
     factory_name: str,
-    subscription_id: str, resource_group: str,
+    subscription_id: str,
+    resource_group: str,
 ) -> dict:
     """
     Factory-wide global parameter sweep — name, type, and value for each. These are the
@@ -102,15 +104,16 @@ def list_global_parameters(
     properties = _get_all_properties(client, resource_group, factory_name)
     return {
         "global_parameters": [
-            {"name": name, "type": spec.get("type"), "value": spec.get("value")}
-            for name, spec in properties.items()
+            {"name": name, "type": spec.get("type"), "value": spec.get("value")} for name, spec in properties.items()
         ]
     }
 
 
 def get_global_parameter_definition_raw(
-    global_parameter_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
+    global_parameter_name: str,
+    factory_name: str,
+    subscription_id: str,
+    resource_group: str,
 ) -> dict:
     """
     Full global parameter definition ({"type": ..., "value": ...}). Feed the returned dict
@@ -146,6 +149,11 @@ class _GlobalParameter(Kind):
         return _delete_all(client, resource_group, factory_name, properties, etag)
 
 
-(create_global_parameter, update_global_parameter_definition, list_global_parameter_snapshots,
- rollback_global_parameter_definition, back_global_parameter_definition, forward_global_parameter_definition) = tools(
-    _GlobalParameter("global parameter", "global_parameter_name", GlobalParameterResource))
+(
+    create_global_parameter,
+    update_global_parameter_definition,
+    list_global_parameter_snapshots,
+    rollback_global_parameter_definition,
+    back_global_parameter_definition,
+    forward_global_parameter_definition,
+) = tools(_GlobalParameter("global parameter", "global_parameter_name", GlobalParameterResource))

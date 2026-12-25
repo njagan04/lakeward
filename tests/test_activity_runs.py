@@ -7,8 +7,18 @@ from unittest import mock
 from mcp_adf.tools import pipelines
 
 TARGET = dict(factory_name="f", subscription_id="s", resource_group="rg")
-A1 = NS(activity_run_id="a1", activity_name="Copy", activity_type="Copy", status="Failed",
-        activity_run_start="s", activity_run_end="e", duration_in_ms=5, input={"q": 1}, output={"rows": 0}, error={})
+A1 = NS(
+    activity_run_id="a1",
+    activity_name="Copy",
+    activity_type="Copy",
+    status="Failed",
+    activity_run_start="s",
+    activity_run_end="e",
+    duration_in_ms=5,
+    input={"q": 1},
+    output={"rows": 0},
+    error={},
+)
 
 
 class ActivityRunsTest(unittest.TestCase):
@@ -23,8 +33,10 @@ class ActivityRunsTest(unittest.TestCase):
         listed = pipelines.list_activity_runs(run_id="r1", **TARGET)["activities"]
         self.assertEqual([a["activity_run_id"] for a in listed], ["a1"])
         self.assertEqual(pipelines.get_activity_run_io(activity_run_id="a1", run_id="r1", **TARGET)["input"], {"q": 1})
-        self.assertEqual(pipelines.get_activity_run_io(activity_run_id="zz", run_id="r1", **TARGET)["error"],
-                         "activity_run_not_found")
+        self.assertEqual(
+            pipelines.get_activity_run_io(activity_run_id="zz", run_id="r1", **TARGET)["error"],
+            "activity_run_not_found",
+        )
         run_ids = {c.args[2] for c in self.client.activity_runs.query_by_pipeline_run.call_args_list}
         self.assertEqual(run_ids, {"r1"})
 

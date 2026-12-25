@@ -3,7 +3,7 @@ from mcp.types import Tool, ToolAnnotations
 TOOLS = [
     Tool(
         name="create_linked_service",
-        description="Create a new linked service; fails if the name exists (use update_linked_service_definition). `definition` is the shape get_linked_service_definition_raw returns. Undo with rollback_linked_service_definition to \"before-creation\".",
+        description='Create a new linked service; fails if the name exists (use update_linked_service_definition). `definition` is the shape get_linked_service_definition_raw returns. Undo with rollback_linked_service_definition to "before-creation".',
         inputSchema={
             "type": "object",
             "properties": {
@@ -18,17 +18,19 @@ TOOLS = [
                 },
                 "state_name": {
                     "type": "string",
-                    "description": "Optional name for the created state. Defaults to \"created\" if omitted.",
+                    "description": 'Optional name for the created state. Defaults to "created" if omitted.',
                 },
             },
             "required": ["service_name", "definition", "reason"],
         },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True),
+        annotations=ToolAnnotations(
+            readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True
+        ),
     ),
     Tool(
         name="get_linked_service",
         description=(
-            "Name and type only (e.g. \"AzureSqlDatabase\") — does NOT include the actual "
+            'Name and type only (e.g. "AzureSqlDatabase") — does NOT include the actual '
             "configured host/port/connection string. Use get_linked_service_definition_raw "
             "for the real connection details."
         ),
@@ -49,8 +51,7 @@ TOOLS = [
         ),
         inputSchema={
             "type": "object",
-            "properties": {
-            },
+            "properties": {},
             "required": [],
         },
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
@@ -74,7 +75,10 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "service_name": {"type": "string"},
-                "definition": {"type": "object", "description": "Modified output of get_linked_service_definition_raw."},
+                "definition": {
+                    "type": "object",
+                    "description": "Modified output of get_linked_service_definition_raw.",
+                },
                 "reason": {
                     "type": "string",
                     "description": "The diagnosed root cause driving this change — shown in the approval dialog.",
@@ -86,7 +90,7 @@ TOOLS = [
                 "state_name": {
                     "type": "string",
                     "description": "Optional name for the state being saved. Defaults to a slug of "
-                                    "change_summary if omitted.",
+                    "change_summary if omitted.",
                 },
             },
             "required": ["service_name", "definition", "reason", "change_summary"],
@@ -123,7 +127,7 @@ TOOLS = [
                 "confirm_delete": {
                     "type": "boolean",
                     "description": "Only set true after the human has explicitly agreed to delete the "
-                                    "live linked service, in response to a prior requires_confirmation result.",
+                    "live linked service, in response to a prior requires_confirmation result.",
                 },
             },
             "required": ["service_name", "reason", "state_name"],
@@ -147,7 +151,7 @@ TOOLS = [
                 "confirm_delete": {
                     "type": "boolean",
                     "description": "Only set true after the human has explicitly agreed to delete the "
-                                    "live linked service, in response to a prior requires_confirmation result.",
+                    "live linked service, in response to a prior requires_confirmation result.",
                 },
             },
             "required": ["service_name", "reason"],
@@ -171,7 +175,7 @@ TOOLS = [
                 "confirm_delete": {
                     "type": "boolean",
                     "description": "Only set true after the human has explicitly agreed to delete the "
-                                    "live linked service, in response to a prior requires_confirmation result.",
+                    "live linked service, in response to a prior requires_confirmation result.",
                 },
             },
             "required": ["service_name", "reason"],

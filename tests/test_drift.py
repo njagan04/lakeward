@@ -63,8 +63,16 @@ class DriftTest(unittest.TestCase):
         self.push(A, "a")
         applied = []
         result = cp._navigate(
-            KIND, FACTORY, NAME, "pipeline_name", "back", "undo", False,
-            delete_fn=lambda: None, apply_fn=lambda d: applied.append(d), live_fn=lambda: STUDIO_EDIT,
+            KIND,
+            FACTORY,
+            NAME,
+            "pipeline_name",
+            "back",
+            "undo",
+            False,
+            delete_fn=lambda: None,
+            apply_fn=lambda d: applied.append(d),
+            live_fn=lambda: STUDIO_EDIT,
         )
         self.assertEqual(result["moved_to"], "a")
         self.assertEqual(applied, [A])

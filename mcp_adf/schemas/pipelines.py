@@ -6,22 +6,21 @@ TOOLS = [
         description="List all pipelines in the data factory.",
         inputSchema={
             "type": "object",
-            "properties": {
-            },
+            "properties": {},
             "required": [],
         },
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
     ),
     Tool(
         name="create_pipeline",
-        description="Create a new pipeline; fails if the name exists (use update_pipeline_definition). `definition` is the shape get_pipeline_definition_raw returns, or an ADF Studio/ARM export (its \"properties\" are used). Undo with rollback_pipeline_definition to \"before-creation\".",
+        description='Create a new pipeline; fails if the name exists (use update_pipeline_definition). `definition` is the shape get_pipeline_definition_raw returns, or an ADF Studio/ARM export (its "properties" are used). Undo with rollback_pipeline_definition to "before-creation".',
         inputSchema={
             "type": "object",
             "properties": {
                 "pipeline_name": {"type": "string"},
                 "definition": {
                     "type": "object",
-                    "description": "Pipeline definition JSON — flat shape or {\"name\":..., \"properties\":{...}}.",
+                    "description": 'Pipeline definition JSON — flat shape or {"name":..., "properties":{...}}.',
                 },
                 "reason": {
                     "type": "string",
@@ -29,12 +28,14 @@ TOOLS = [
                 },
                 "state_name": {
                     "type": "string",
-                    "description": "Optional name for the created state. Defaults to \"created\" if omitted.",
+                    "description": 'Optional name for the created state. Defaults to "created" if omitted.',
                 },
             },
             "required": ["pipeline_name", "definition", "reason"],
         },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True),
+        annotations=ToolAnnotations(
+            readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True
+        ),
     ),
     Tool(
         name="get_activity_run_error",
@@ -156,7 +157,9 @@ TOOLS = [
             },
             "required": ["pipeline_name", "reason"],
         },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True),
+        annotations=ToolAnnotations(
+            readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True
+        ),
     ),
     Tool(
         name="get_pipeline_definition_raw",
@@ -189,7 +192,7 @@ TOOLS = [
                 "state_name": {
                     "type": "string",
                     "description": "Optional name for the state being saved (what the pipeline looked like before "
-                                    "this change). Defaults to a slug of change_summary if omitted.",
+                    "this change). Defaults to a slug of change_summary if omitted.",
                 },
             },
             "required": ["pipeline_name", "definition", "reason", "change_summary"],
@@ -226,7 +229,7 @@ TOOLS = [
                 "confirm_delete": {
                     "type": "boolean",
                     "description": "Only set true after the human has explicitly agreed to delete the "
-                                    "live pipeline, in response to a prior requires_confirmation result.",
+                    "live pipeline, in response to a prior requires_confirmation result.",
                 },
             },
             "required": ["pipeline_name", "reason", "state_name"],
@@ -247,7 +250,7 @@ TOOLS = [
                 "confirm_delete": {
                     "type": "boolean",
                     "description": "Only set true after the human has explicitly agreed to delete the "
-                                    "live pipeline, in response to a prior requires_confirmation result.",
+                    "live pipeline, in response to a prior requires_confirmation result.",
                 },
             },
             "required": ["pipeline_name", "reason"],
@@ -268,7 +271,7 @@ TOOLS = [
                 "confirm_delete": {
                     "type": "boolean",
                     "description": "Only set true after the human has explicitly agreed to delete the "
-                                    "live pipeline, in response to a prior requires_confirmation result.",
+                    "live pipeline, in response to a prior requires_confirmation result.",
                 },
             },
             "required": ["pipeline_name", "reason"],

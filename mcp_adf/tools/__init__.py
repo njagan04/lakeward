@@ -14,8 +14,16 @@ from mcp_adf.tools import (
 
 # Every tool in schemas.TOOLS maps to the function of the same name in one of these modules.
 # A tool with no implementation, or two, fails at import instead of at call time.
-_MODULES = (factories, pipelines, linked_services, integration_runtimes, triggers, datasets, data_flows,
-            global_parameters)
+_MODULES = (
+    factories,
+    pipelines,
+    linked_services,
+    integration_runtimes,
+    triggers,
+    datasets,
+    data_flows,
+    global_parameters,
+)
 
 
 def _implementation(name: str) -> Callable[..., dict]:

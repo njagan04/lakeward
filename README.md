@@ -68,7 +68,7 @@ from mcp.client.stdio import stdio_client
 server = StdioServerParameters(command="uvx", args=["--from", "lakeward", "lakeward-adf"])
 async with stdio_client(server) as (read, write), ClientSession(read, write) as session:
     await session.initialize()
-    tools = await session.list_tools()        # give these to your model
+    tools = await session.list_tools()  # give these to your model
     result = await session.call_tool("list_factories", {})
 ```
 

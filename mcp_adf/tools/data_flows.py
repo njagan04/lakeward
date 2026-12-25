@@ -3,13 +3,20 @@ from azure.mgmt.datafactory.models import DataFlowResource
 from mcp_adf.tools._shared import _client, _to_wire_dict
 from mcp_adf.tools._versioned import Kind, tools
 
-(create_data_flow, update_data_flow_definition, list_data_flow_snapshots, rollback_data_flow_definition,
- back_data_flow_definition, forward_data_flow_definition) = tools(Kind("data flow", "data_flow_name", DataFlowResource))
+(
+    create_data_flow,
+    update_data_flow_definition,
+    list_data_flow_snapshots,
+    rollback_data_flow_definition,
+    back_data_flow_definition,
+    forward_data_flow_definition,
+) = tools(Kind("data flow", "data_flow_name", DataFlowResource))
 
 
 def list_data_flows(
     factory_name: str,
-    subscription_id: str, resource_group: str,
+    subscription_id: str,
+    resource_group: str,
 ) -> dict:
     """Factory-wide data flow sweep — name and type (e.g. MappingDataFlow) for each."""
     client = _client(subscription_id)
@@ -26,8 +33,10 @@ def list_data_flows(
 
 
 def get_data_flow_definition(
-    data_flow_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
+    data_flow_name: str,
+    factory_name: str,
+    subscription_id: str,
+    resource_group: str,
 ) -> dict:
     """
     Full Mapping Data Flow definition (sources, sinks, transformation script). Pipeline

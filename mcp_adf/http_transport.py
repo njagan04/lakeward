@@ -81,15 +81,16 @@ def _owner_only(target: Path) -> bool:
     if os.name != "nt":
         return True
     import subprocess
+
     system32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
-    who = subprocess.run([str(system32 / "whoami.exe"), "/user", "/fo", "csv", "/nh"],
-                         capture_output=True, text=True)
+    who = subprocess.run([str(system32 / "whoami.exe"), "/user", "/fo", "csv", "/nh"], capture_output=True, text=True)
     sid = who.stdout.strip().rsplit(",", 1)[-1].strip('"') if who.returncode == 0 else ""
     if not sid.startswith("S-1-"):
         return False
     grant = f"*{sid}:(OI)(CI)F" if target.is_dir() else f"*{sid}:F"
-    result = subprocess.run([str(system32 / "icacls.exe"), str(target), "/inheritance:r", "/grant:r", grant],
-                            capture_output=True)
+    result = subprocess.run(
+        [str(system32 / "icacls.exe"), str(target), "/inheritance:r", "/grant:r", grant], capture_output=True
+    )
     return result.returncode == 0
 
 
@@ -107,8 +108,9 @@ class BearerAuth:
             header = dict(scope["headers"]).get(b"authorization", b"")
             given = header[7:] if header[:7].lower() == b"bearer " else b""
             if not given or not hmac.compare_digest(given, self._token):
-                response = JSONResponse({"error": "unauthorized"}, status_code=401,
-                                        headers={"WWW-Authenticate": "Bearer"})
+                response = JSONResponse(
+                    {"error": "unauthorized"}, status_code=401, headers={"WWW-Authenticate": "Bearer"}
+                )
                 await response(scope, receive, send)
                 return
         await self.app(scope, receive, send)
@@ -136,8 +138,7 @@ def security_settings(port: int, extra_hosts: list[str] = ()) -> TransportSecuri
     the names it is published under, e.g. mcp.example.com behind a proxy."""
     hosts = [f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}", *extra_hosts]
     origins = [f"{scheme}://{h}" for h in hosts for scheme in ("http", "https")]
-    return TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts,
-                                     allowed_origins=origins)
+    return TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts, allowed_origins=origins)
 
 
 def build_app(server: Server, token: str, security: TransportSecuritySettings, **manager_options):
@@ -149,29 +150,39 @@ def build_app(server: Server, token: str, security: TransportSecuritySettings, *
         async with manager.run():
             yield
 
-    app = Starlette(routes=[Route("/mcp", endpoint=_Endpoint(manager), methods=["GET", "POST", "DELETE"])],
-                    lifespan=lifespan)
+    app = Starlette(
+        routes=[Route("/mcp", endpoint=_Endpoint(manager), methods=["GET", "POST", "DELETE"])], lifespan=lifespan
+    )
     return BearerAuth(app, token)
 
 
 def check_bind(host: str, behind_tls_proxy: bool) -> None:
     """Plain HTTP never leaves the machine: another address needs a TLS proxy in front."""
     if not is_loopback(host) and not behind_tls_proxy:
-        sys.exit(f"lakeward-adf: refusing to serve plain HTTP on {host}. Put a TLS-terminating proxy "
-                 "(nginx, Caddy, Azure App Service, ...) in front and add --behind-tls-proxy, or "
-                 "keep the default 127.0.0.1.")
+        sys.exit(
+            f"lakeward-adf: refusing to serve plain HTTP on {host}. Put a TLS-terminating proxy "
+            "(nginx, Caddy, Azure App Service, ...) in front and add --behind-tls-proxy, or "
+            "keep the default 127.0.0.1."
+        )
 
 
-def serve(server: Server, state_dir: Path, port: int, host: str = "127.0.0.1",
-          allowed_hosts: list[str] = (), behind_tls_proxy: bool = False) -> None:
+def serve(
+    server: Server,
+    state_dir: Path,
+    port: int,
+    host: str = "127.0.0.1",
+    allowed_hosts: list[str] = (),
+    behind_tls_proxy: bool = False,
+) -> None:
     import uvicorn
 
     check_bind(host, behind_tls_proxy)
     token, created = load_or_create_token(state_dir)
     if created:
         print(f"lakeward-adf: new HTTP token saved to {created}", file=sys.stderr)
-    print(f"lakeward-adf: MCP over HTTP at http://{host}:{port}/mcp "
-          "(send Authorization: Bearer <token>)", file=sys.stderr)
+    print(
+        f"lakeward-adf: MCP over HTTP at http://{host}:{port}/mcp (send Authorization: Bearer <token>)", file=sys.stderr
+    )
     app = build_app(server, token, security_settings(port, list(allowed_hosts)))
     # Behind a proxy, take the client address from X-Forwarded-For (uvicorn trusts it only
     # from the proxy addresses in FORWARDED_ALLOW_IPS, 127.0.0.1 by default).

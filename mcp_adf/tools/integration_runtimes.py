@@ -2,8 +2,10 @@ from mcp_adf.tools._shared import _client
 
 
 def get_integration_runtime_status(
-    integration_runtime_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
+    integration_runtime_name: str,
+    factory_name: str,
+    subscription_id: str,
+    resource_group: str,
 ) -> dict:
     """Read-only. Works for any integration runtime type (Azure, self-hosted, Azure-SSIS)."""
     client = _client(subscription_id)
@@ -17,8 +19,10 @@ def get_integration_runtime_status(
 
 
 def start_integration_runtime(
-    integration_runtime_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
+    integration_runtime_name: str,
+    factory_name: str,
+    subscription_id: str,
+    resource_group: str,
     reason: str,
 ) -> dict:
     """
@@ -34,5 +38,3 @@ def start_integration_runtime(
     poller = client.integration_runtimes.begin_start(resource_group, factory_name, integration_runtime_name)
     result = poller.result()
     return {"name": integration_runtime_name, "reason": reason, "state": getattr(result.properties, "state", None)}
-
-

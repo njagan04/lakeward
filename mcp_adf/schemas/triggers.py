@@ -3,7 +3,7 @@ from mcp.types import Tool, ToolAnnotations
 TOOLS = [
     Tool(
         name="create_trigger",
-        description="Create a new trigger; fails if the name exists (use update_trigger_definition). `definition` is the shape get_trigger returns. Undo with rollback_trigger_definition to \"before-creation\". Created Stopped: call start_trigger once verified.",
+        description='Create a new trigger; fails if the name exists (use update_trigger_definition). `definition` is the shape get_trigger returns. Undo with rollback_trigger_definition to "before-creation". Created Stopped: call start_trigger once verified.',
         inputSchema={
             "type": "object",
             "properties": {
@@ -18,12 +18,14 @@ TOOLS = [
                 },
                 "state_name": {
                     "type": "string",
-                    "description": "Optional name for the created state. Defaults to \"created\" if omitted.",
+                    "description": 'Optional name for the created state. Defaults to "created" if omitted.',
                 },
             },
             "required": ["trigger_name", "definition", "reason"],
         },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True),
+        annotations=ToolAnnotations(
+            readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True
+        ),
     ),
     Tool(
         name="get_trigger",
@@ -56,7 +58,7 @@ TOOLS = [
                 "state_name": {
                     "type": "string",
                     "description": "Optional name for the state being saved. Defaults to a slug of "
-                                    "change_summary if omitted.",
+                    "change_summary if omitted.",
                 },
             },
             "required": ["trigger_name", "definition", "reason", "change_summary"],
@@ -93,7 +95,7 @@ TOOLS = [
                 "confirm_delete": {
                     "type": "boolean",
                     "description": "Only set true after the human has explicitly agreed to delete the "
-                                    "live trigger, in response to a prior requires_confirmation result.",
+                    "live trigger, in response to a prior requires_confirmation result.",
                 },
             },
             "required": ["trigger_name", "reason", "state_name"],
@@ -117,7 +119,7 @@ TOOLS = [
                 "confirm_delete": {
                     "type": "boolean",
                     "description": "Only set true after the human has explicitly agreed to delete the "
-                                    "live trigger, in response to a prior requires_confirmation result.",
+                    "live trigger, in response to a prior requires_confirmation result.",
                 },
             },
             "required": ["trigger_name", "reason"],
@@ -141,7 +143,7 @@ TOOLS = [
                 "confirm_delete": {
                     "type": "boolean",
                     "description": "Only set true after the human has explicitly agreed to delete the "
-                                    "live trigger, in response to a prior requires_confirmation result.",
+                    "live trigger, in response to a prior requires_confirmation result.",
                 },
             },
             "required": ["trigger_name", "reason"],
@@ -185,8 +187,7 @@ TOOLS = [
         description="Factory-wide trigger sweep — every trigger's name, type, and runtime state.",
         inputSchema={
             "type": "object",
-            "properties": {
-            },
+            "properties": {},
             "required": [],
         },
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
@@ -222,7 +223,9 @@ TOOLS = [
             },
             "required": ["trigger_name", "trigger_run_id", "reason"],
         },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True),
+        annotations=ToolAnnotations(
+            readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True
+        ),
     ),
     Tool(
         name="cancel_trigger_run",
