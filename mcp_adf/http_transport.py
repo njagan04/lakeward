@@ -42,12 +42,26 @@ def load_or_create_token(state_dir: Path) -> tuple[str, Path | None]:
         return token, None
     state_dir.mkdir(parents=True, exist_ok=True)
     token = secrets.token_urlsafe(32)
-    tmp = path.with_name(f"http-token.{secrets.token_hex(4)}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(token)
-    _owner_only(tmp)
-    os.replace(tmp, path)  # never a half-written token file
+    # Create the token inside a fresh private folder, so the file is owner-only from the moment
+    # it exists (it inherits the folder's permissions), then move it into place in one step.
+    private = state_dir / f".http-token-{secrets.token_hex(4)}"
+    private.mkdir(mode=0o700)
+    try:
+        if not _owner_only(private):
+            sys.exit(f"lakeward-adf: couldn't restrict {path} to the current user. Set {TOKEN_ENV} instead.")
+        tmp = private / "http-token"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(token)
+        # Make the file's own permissions explicit too: a moved file that only inherits them
+        # would take on the destination folder's instead.
+        if not _owner_only(tmp):
+            sys.exit(f"lakeward-adf: couldn't restrict {path} to the current user. Set {TOKEN_ENV} instead.")
+        os.replace(tmp, path)
+    finally:
+        for leftover in private.glob("*"):
+            leftover.unlink()
+        private.rmdir()
     return token, path
 
 
@@ -56,19 +70,27 @@ def _check_token(token: str, source: str) -> None:
         sys.exit(f"lakeward-adf: the HTTP token from {source} must be at least {_MIN_TOKEN_LENGTH} characters")
 
 
-def _owner_only(path: Path) -> None:
-    """0o600 covers POSIX. On Windows it doesn't restrict reading, so replace the file's
-    inherited permissions with full control for the current user only."""
+def _owner_only(target: Path) -> bool:
+    """
+    POSIX: the 0o700 / 0o600 modes already did it. Windows: replace the target's inherited
+    permissions with full control for the current account only (for a folder, inherited by
+    everything created inside it). The account is named by its SID (not the USERNAME variable)
+    and the system's own tools are called by absolute path (not through PATH). Returns whether
+    that worked.
+    """
     if os.name != "nt":
-        return
+        return True
     import subprocess
-    user = os.environ.get("USERNAME", "")
-    done = user and subprocess.run(
-        ["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:F"],
-        capture_output=True).returncode == 0
-    if not done:
-        print(f"lakeward-adf: couldn't restrict {path} to the current user; protect it, or set "
-              f"{TOKEN_ENV} instead", file=sys.stderr)
+    system32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+    who = subprocess.run([str(system32 / "whoami.exe"), "/user", "/fo", "csv", "/nh"],
+                         capture_output=True, text=True)
+    sid = who.stdout.strip().rsplit(",", 1)[-1].strip('"') if who.returncode == 0 else ""
+    if not sid.startswith("S-1-"):
+        return False
+    grant = f"*{sid}:(OI)(CI)F" if target.is_dir() else f"*{sid}:F"
+    result = subprocess.run([str(system32 / "icacls.exe"), str(target), "/inheritance:r", "/grant:r", grant],
+                            capture_output=True)
+    return result.returncode == 0
 
 
 class BearerAuth:

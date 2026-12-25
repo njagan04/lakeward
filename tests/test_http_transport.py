@@ -111,6 +111,11 @@ class TokenTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             http_transport.BearerAuth(app=None, token="")
 
+    def test_refuses_to_start_if_the_file_cannot_be_restricted(self):
+        with mock.patch.object(http_transport, "_owner_only", return_value=False), self.assertRaises(SystemExit):
+            http_transport.load_or_create_token(self.state)
+        self.assertEqual(list(self.state.iterdir()), [])  # no token written anywhere
+
     def test_no_temporary_files_left(self):
         http_transport.load_or_create_token(self.state)
         self.assertEqual([p.name for p in self.state.iterdir()], ["http-token"])
