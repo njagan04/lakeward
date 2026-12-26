@@ -149,11 +149,5 @@ class _GlobalParameter(Kind):
         return _delete_all(client, resource_group, factory_name, properties, etag)
 
 
-(
-    create_global_parameter,
-    update_global_parameter_definition,
-    list_global_parameter_snapshots,
-    rollback_global_parameter_definition,
-    back_global_parameter_definition,
-    forward_global_parameter_definition,
-) = tools(_GlobalParameter("global parameter", "global_parameter_name", GlobalParameterResource))
+KIND = _GlobalParameter("global parameter", "global_parameter_name", GlobalParameterResource)
+create_global_parameter, update_global_parameter_definition = tools(KIND)

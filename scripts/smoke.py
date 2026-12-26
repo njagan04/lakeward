@@ -107,6 +107,7 @@ async def write_cycle(s: Smoke, factory: str) -> None:
     """Create, update, back, forward and roll back one pipeline, checking the live definition each time."""
     s.target = {"factory_name": factory}
     pipeline = {"pipeline_name": f"lakeward_smoke_{int(time.time())}"}
+    history = {"resource_type": "pipeline", "name": pipeline["pipeline_name"]}
     reason = "Lakeward smoke test"
     print(f"      writing to factory: {factory}, pipeline: {pipeline['pipeline_name']}")
 
@@ -121,8 +122,8 @@ async def write_cycle(s: Smoke, factory: str) -> None:
 
     async def undo(confirm: bool, **expect) -> dict:
         return await s.call(
-            "rollback_pipeline_definition",
-            **pipeline,
+            "rollback_definition",
+            **history,
             reason=reason,
             state_name="before-creation",
             confirm_delete=confirm,
@@ -155,13 +156,13 @@ async def write_cycle(s: Smoke, factory: str) -> None:
             state_name="two",
         )
         await live_is(2)
-        await s.call("back_pipeline_definition", **pipeline, reason=reason)
+        await s.call("back_definition", **history, reason=reason)
         await live_is(1)
-        await s.call("forward_pipeline_definition", **pipeline, reason=reason)
+        await s.call("forward_definition", **history, reason=reason)
         await live_is(2)
-        await s.call("rollback_pipeline_definition", **pipeline, reason=reason, state_name="one")
+        await s.call("rollback_definition", **history, reason=reason, state_name="one")
         await live_is(1)
-        states = await s.call("list_pipeline_snapshots", **pipeline)
+        states = await s.call("list_snapshots", **history)
         names = [e["state_name"] for e in states.get("states", [])]
         s.check(names == ["before-creation", "one", "two"], f"history: {names}")
         await undo(False, expect_error="requires_confirmation")

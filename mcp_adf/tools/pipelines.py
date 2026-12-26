@@ -13,14 +13,8 @@ _WORKERS = 8
 
 # Pipelines deserialize from the flat definition: wrapped in "properties", the SDK drops
 # each activity's "type".
-(
-    create_pipeline,
-    update_pipeline_definition,
-    list_pipeline_snapshots,
-    rollback_pipeline_definition,
-    back_pipeline_definition,
-    forward_pipeline_definition,
-) = tools(Kind("pipeline", "pipeline_name", PipelineResource, wrapped=False))
+KIND = Kind("pipeline", "pipeline_name", PipelineResource, wrapped=False)
+create_pipeline, update_pipeline_definition = tools(KIND)
 
 
 def list_pipelines(

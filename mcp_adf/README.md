@@ -1,6 +1,6 @@
 # Azure Data Factory MCP server
 
-Server `lakeward-adf` · 67 tools · [back to overview](../README.md)
+Server `lakeward-adf` · 47 tools · [back to overview](../README.md)
 
 Gives an MCP client operational access to every Azure Data Factory your Azure login can reach. No configuration needed: the assistant finds your factories with `list_factories` and picks one per call. Point it at a failing pipeline and the assistant finds the root cause from run history, activity errors and the real pipeline, dataset, linked service and data flow definitions, proposes a fix, applies it after you approve, verifies the result, and rolls back if the fix did not work.
 
@@ -48,7 +48,7 @@ Claude Code:
 claude mcp add adf -- uvx --from lakeward lakeward-adf
 ```
 
-Then ask, for example, "List my data factories" or "Why did `daily_sales_load` fail in `my-factory`?". The server starts read-only (30 tools that only read); add `--allow-writes` to the args to also expose the tools that change the factory. From a local clone, use `"command": "uv", "args": ["run", "--directory", "/path/to/lakeward", "lakeward-adf"]`.
+Then ask, for example, "List my data factories" or "Why did `daily_sales_load` fail in `my-factory`?". The server starts read-only (25 tools that only read); add `--allow-writes` to the args to also expose the tools that change the factory. From a local clone, use `"command": "uv", "args": ["run", "--directory", "/path/to/lakeward", "lakeward-adf"]`.
 
 ## Configuration
 
@@ -109,7 +109,7 @@ Grant the identity the server runs as the smallest role that covers what you use
 | `start_trigger`, `stop_trigger` | `triggers/start/action`, `triggers/stop/action` |
 | `rerun_trigger_run`, `cancel_trigger_run` | `triggers/triggerruns/rerun/action`, `triggers/triggerruns/cancel/action` |
 | `start_integration_runtime` | `integrationruntimes/start/action` |
-| `list_*_snapshots` | none (local files only) |
+| `list_snapshots` | none (local files only) |
 
 `<kind>` is `pipelines`, `triggers`, `datasets`, `linkedServices`, `dataflows` or `globalParameters`.
 
@@ -141,7 +141,7 @@ Create it with `az role definition create --role-definition @lakeward-adf-reader
 
 ## Tool reference
 
-67 tools by resource type. **Read-only** tools cannot change anything. **Mutating** tools require a `reason` and trigger an approval prompt.
+47 tools by resource type. **Read-only** tools cannot change anything. **Mutating** tools require a `reason` and trigger an approval prompt.
 
 <details open>
 <summary><strong>Discovery</strong> (1 tool)</summary>
@@ -153,7 +153,7 @@ Create it with `az role definition create --role-definition @lakeward-adf-reader
 </details>
 
 <details open>
-<summary><strong>Pipelines</strong> (18 tools)</summary>
+<summary><strong>Pipelines</strong> (14 tools)</summary>
 
 | Tool | Type | What it's for |
 |---|---|---|
@@ -171,15 +171,11 @@ Create it with `az role definition create --role-definition @lakeward-adf-reader
 | `update_pipeline_definition` | mutating | Overwrite a pipeline's full definition to apply a fix. |
 | `rerun_pipeline` | mutating | Trigger a new run. |
 | `cancel_pipeline_run` | mutating | Cancel a running/hung run. |
-| `list_pipeline_snapshots` | read-only | List named checkpoints in a pipeline's history. |
-| `rollback_pipeline_definition` | mutating | Jump to a specific named checkpoint. |
-| `back_pipeline_definition` | mutating | Step one checkpoint back (like `git checkout HEAD~1`). |
-| `forward_pipeline_definition` | mutating | Step one checkpoint forward after a `back_*` call. |
 
 </details>
 
 <details>
-<summary><strong>Triggers</strong> (13 tools)</summary>
+<summary><strong>Triggers</strong> (9 tools)</summary>
 
 | Tool | Type | What it's for |
 |---|---|---|
@@ -192,15 +188,11 @@ Create it with `az role definition create --role-definition @lakeward-adf-reader
 | `stop_trigger` | mutating | Stop a running trigger. |
 | `rerun_trigger_run` | mutating | Rerun a specific trigger run (tumbling-window/event triggers `rerun_pipeline` can't reach). |
 | `cancel_trigger_run` | mutating | Cancel a specific in-progress trigger run. |
-| `list_trigger_snapshots` | read-only | List named checkpoints in a trigger's history. |
-| `rollback_trigger_definition` | mutating | Jump to a specific named checkpoint. |
-| `back_trigger_definition` | mutating | Step one checkpoint back. |
-| `forward_trigger_definition` | mutating | Step one checkpoint forward. |
 
 </details>
 
 <details>
-<summary><strong>Linked services</strong> (9 tools)</summary>
+<summary><strong>Linked services</strong> (5 tools)</summary>
 
 | Tool | Type | What it's for |
 |---|---|---|
@@ -209,15 +201,11 @@ Create it with `az role definition create --role-definition @lakeward-adf-reader
 | `get_linked_service_definition_raw` | read-only | Full definition including the real host/port/connection string. Diagnosis tool for network/config failures, and the editable input to `update_linked_service_definition`. |
 | `create_linked_service` | mutating | Create a brand-new linked service; fails if the name already exists. |
 | `update_linked_service_definition` | mutating | Overwrite a linked service's full definition (e.g. fix a wrong host/port). |
-| `list_linked_service_snapshots` | read-only | List named checkpoints in a linked service's history. |
-| `rollback_linked_service_definition` | mutating | Jump to a specific named checkpoint. |
-| `back_linked_service_definition` | mutating | Step one checkpoint back. |
-| `forward_linked_service_definition` | mutating | Step one checkpoint forward. |
 
 </details>
 
 <details>
-<summary><strong>Datasets</strong> (8 tools)</summary>
+<summary><strong>Datasets</strong> (4 tools)</summary>
 
 | Tool | Type | What it's for |
 |---|---|---|
@@ -225,15 +213,11 @@ Create it with `az role definition create --role-definition @lakeward-adf-reader
 | `create_dataset` | mutating | Create a brand-new dataset; fails if the name already exists. |
 | `get_dataset_definition_raw` | read-only | Full definition (schema, structure, linked-service ref, parameters) — the evidence for schema-drift diagnosis, and the editable input to `update_dataset_definition`. |
 | `update_dataset_definition` | mutating | Overwrite a dataset's full definition (e.g. correct a drifted schema). |
-| `list_dataset_snapshots` | read-only | List named checkpoints in a dataset's history. |
-| `rollback_dataset_definition` | mutating | Jump to a specific named checkpoint. |
-| `back_dataset_definition` | mutating | Step one checkpoint back. |
-| `forward_dataset_definition` | mutating | Step one checkpoint forward. |
 
 </details>
 
 <details>
-<summary><strong>Data flows</strong> (8 tools)</summary>
+<summary><strong>Data flows</strong> (4 tools)</summary>
 
 | Tool | Type | What it's for |
 |---|---|---|
@@ -241,15 +225,11 @@ Create it with `az role definition create --role-definition @lakeward-adf-reader
 | `create_data_flow` | mutating | Create a brand-new data flow; fails if the name already exists. |
 | `get_data_flow_definition` | read-only | Full Mapping Data Flow definition (sources, sinks, transformation script) — the only way to see inside the transformation graph itself. |
 | `update_data_flow_definition` | mutating | Overwrite a data flow's full definition to apply a fix. |
-| `list_data_flow_snapshots` | read-only | List named checkpoints in a data flow's history. |
-| `rollback_data_flow_definition` | mutating | Jump to a specific named checkpoint. |
-| `back_data_flow_definition` | mutating | Step one checkpoint back. |
-| `forward_data_flow_definition` | mutating | Step one checkpoint forward. |
 
 </details>
 
 <details>
-<summary><strong>Global parameters</strong> (8 tools)</summary>
+<summary><strong>Global parameters</strong> (4 tools)</summary>
 
 ADF allows only one Global Parameters resource per factory (name is always `"default"`) —
 every parameter is a key inside its `properties` dict, not its own resource. These tools
@@ -262,10 +242,20 @@ patches one key in/out, and writes the full set back, so siblings are never affe
 | `create_global_parameter` | mutating | Add a brand-new global parameter; fails if the name already exists. |
 | `get_global_parameter_definition_raw` | read-only | Full `{"type", "value"}` definition — the editable input to `update_global_parameter_definition`. |
 | `update_global_parameter_definition` | mutating | Overwrite a global parameter's type/value (e.g. fix a stale connection string or flipped env flag). |
-| `list_global_parameter_snapshots` | read-only | List named checkpoints in a global parameter's history. |
-| `rollback_global_parameter_definition` | mutating | Jump to a specific named checkpoint. |
-| `back_global_parameter_definition` | mutating | Step one checkpoint back. |
-| `forward_global_parameter_definition` | mutating | Step one checkpoint forward. |
+
+</details>
+
+<details>
+<summary><strong>History</strong> (4 tools)</summary>
+
+Undo and redo for every resource type. Each takes a `resource_type` (`pipeline`, `trigger`, `linked_service`, `dataset`, `data_flow` or `global_parameter`) and its `name`.
+
+| Tool | Type | What it's for |
+|---|---|---|
+| `list_snapshots` | read-only | List the named checkpoints in a resource's history. |
+| `back_definition` | mutating | Undo: step one checkpoint back (like `git checkout HEAD~1`). |
+| `forward_definition` | mutating | Redo: step one checkpoint forward after `back_definition`. |
+| `rollback_definition` | mutating | Jump to a specific named checkpoint. |
 
 </details>
 

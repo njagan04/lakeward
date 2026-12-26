@@ -15,14 +15,7 @@ with a snapshot before every change and your approval on every write.
 [![MCP](https://img.shields.io/badge/MCP-server-8B5CF6)](https://modelcontextprotocol.io/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-D7FF3A)](LICENSE)
 
-<img src=".github/assets/lakeward-intro.webp" alt="Lakeward in 29 seconds: an outside edit breaks prod, the agent finds the real error, you approve the fix, and every change can be undone" width="860">
-
-<details>
-<summary><b>▶ Watch with sound</b> (29 s)</summary>
-
-https://github.com/user-attachments/assets/d13addd7-8b40-4e38-a19d-55f9320e0460
-
-</details>
+<a href="https://github.com/user-attachments/assets/d13addd7-8b40-4e38-a19d-55f9320e0460"><img src=".github/assets/lakeward-intro.webp" alt="Lakeward in 29 seconds: an outside edit breaks prod, the agent finds the real error, you approve the fix, and every change can be undone" width="860"></a>
 
 [Install](#install) · [What it does](#what-it-does) · [How changes stay safe](#what-happens-when-it-changes-something) · [Tools](mcp_adf/README.md) · [Contributing](CONTRIBUTING.md)
 
@@ -63,7 +56,7 @@ Read-only by default. Every write needs a stated reason and your approval in you
 
 | Platform | Status |
 |---|---|
-| Azure Data Factory | **Available**, 67 tools |
+| Azure Data Factory | **Available**, 47 tools |
 | Databricks | Next |
 | Microsoft Fabric, Azure Synapse, dbt | Planned |
 
@@ -75,7 +68,7 @@ Assistant:  The Copy activity "stage_orders" failed: the sink table dbo.orders_s
             has no column "region". The source added it on Tuesday.
             I can add a column mapping that drops it. Apply?
 You:        Yes.
-Assistant:  Done. Snapshot saved as "before-region-fix"; rollback_pipeline_definition undoes it.
+Assistant:  Done. Snapshot saved as "before-region-fix"; rollback_definition undoes it.
 ```
 
 ## Install
@@ -110,13 +103,13 @@ Where the config goes:
 | Cline / Roo Code | MCP Servers panel, then Configure |
 | VS Code (Copilot) | `.vscode/mcp.json`, under `"servers"` instead of `"mcpServers"` |
 
-The [ADF README](mcp_adf/README.md) lists all 67 tools and the optional settings.
+The [ADF README](mcp_adf/README.md) lists all 47 tools and the optional settings.
 
 ## What happens when it changes something
 
 - It reads first: run history, the actual error, the live definition.
 - Before writing, it saves the current definition, including edits someone made in ADF Studio in the meantime.
-- `back_*`, `forward_*` and `rollback_*` move through that history.
+- `back_definition`, `forward_definition` and `rollback_definition` move through that history.
 - Every call goes into a local audit log: what was done and why, never secrets or data.
 
 The rules every Lakeward server follows are written down in [CONTRIBUTING.md](CONTRIBUTING.md#the-server-contract).

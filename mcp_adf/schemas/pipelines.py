@@ -13,7 +13,7 @@ TOOLS = [
     ),
     Tool(
         name="create_pipeline",
-        description='Create a new pipeline; fails if the name exists (use update_pipeline_definition). `definition` is the shape get_pipeline_definition_raw returns, or an ADF Studio/ARM export (its "properties" are used). Undo with rollback_pipeline_definition to "before-creation".',
+        description='Create a new pipeline; fails if the name exists (use update_pipeline_definition). `definition` is the shape get_pipeline_definition_raw returns, or an ADF Studio/ARM export (its "properties" are used). Undo with rollback_definition to "before-creation".',
         inputSchema={
             "type": "object",
             "properties": {
@@ -175,7 +175,7 @@ TOOLS = [
     ),
     Tool(
         name="update_pipeline_definition",
-        description="Replace the pipeline's full definition with `definition` (get_pipeline_definition_raw's output with your edits; there is no partial patch). Snapshots the current state first; undo with back_pipeline_definition.",
+        description="Replace the pipeline's full definition with `definition` (get_pipeline_definition_raw's output with your edits; there is no partial patch). Snapshots the current state first; undo with back_definition.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -196,85 +196,6 @@ TOOLS = [
                 },
             },
             "required": ["pipeline_name", "definition", "reason", "change_summary"],
-        },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True),
-    ),
-    Tool(
-        name="list_pipeline_snapshots",
-        description="Saved states of this pipeline (state_name, timestamp, reason, change_summary), oldest first. Use before rollback_pipeline_definition.",
-        inputSchema={
-            "type": "object",
-            "properties": {
-                "pipeline_name": {"type": "string"},
-            },
-            "required": ["pipeline_name"],
-        },
-        annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
-    ),
-    Tool(
-        name="rollback_pipeline_definition",
-        description="Restore a named state from list_pipeline_snapshots. Use back_/forward_pipeline_definition for one-step undo/redo. If the state predates the pipeline's creation, returns requires_confirmation (it would delete it): ask the human, then call again with confirm_delete=true.",
-        inputSchema={
-            "type": "object",
-            "properties": {
-                "pipeline_name": {"type": "string"},
-                "reason": {
-                    "type": "string",
-                    "description": "Why the change is being reverted — shown in the approval dialog.",
-                },
-                "state_name": {
-                    "type": "string",
-                    "description": "Name of the state to jump to, from list_pipeline_snapshots.",
-                },
-                "confirm_delete": {
-                    "type": "boolean",
-                    "description": "Only set true after the human has explicitly agreed to delete the "
-                    "live pipeline, in response to a prior requires_confirmation result.",
-                },
-            },
-            "required": ["pipeline_name", "reason", "state_name"],
-        },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True),
-    ),
-    Tool(
-        name="back_pipeline_definition",
-        description="Undo: move the live pipeline one saved state back (history is kept). forward_pipeline_definition redoes. If that state predates the pipeline, returns requires_confirmation (it would delete it): ask the human, then call again with confirm_delete=true.",
-        inputSchema={
-            "type": "object",
-            "properties": {
-                "pipeline_name": {"type": "string"},
-                "reason": {
-                    "type": "string",
-                    "description": "Why the change is being reverted — shown in the approval dialog.",
-                },
-                "confirm_delete": {
-                    "type": "boolean",
-                    "description": "Only set true after the human has explicitly agreed to delete the "
-                    "live pipeline, in response to a prior requires_confirmation result.",
-                },
-            },
-            "required": ["pipeline_name", "reason"],
-        },
-        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True),
-    ),
-    Tool(
-        name="forward_pipeline_definition",
-        description="Redo: move the live pipeline one saved state forward after back_pipeline_definition. Returns no_later_state_available at the newest state.",
-        inputSchema={
-            "type": "object",
-            "properties": {
-                "pipeline_name": {"type": "string"},
-                "reason": {
-                    "type": "string",
-                    "description": "Why the change is being applied — shown in the approval dialog.",
-                },
-                "confirm_delete": {
-                    "type": "boolean",
-                    "description": "Only set true after the human has explicitly agreed to delete the "
-                    "live pipeline, in response to a prior requires_confirmation result.",
-                },
-            },
-            "required": ["pipeline_name", "reason"],
         },
         annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True),
     ),

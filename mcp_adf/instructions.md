@@ -75,20 +75,20 @@ path. Prefer checking a real outcome (the pipeline run's actual status, the trig
 runtime_state) over re-reading the definition you just wrote.
 
 7. If verification shows the fix didn't work, undo it rather than leaving a bad change in
-place — use the matching back_*_definition tool for "undo just this last change" (no
-state_name needed). Use rollback_*_definition instead only when jumping to a specific
-earlier named checkpoint (call list_*_snapshots when you actually intend to roll back, not
-preemptively, to see what's available); forward_*_definition re-applies a change after
+place — use back_definition for "undo just this last change" (no
+state_name needed). Use rollback_definition instead only when jumping to a specific
+earlier named checkpoint (call list_snapshots when you actually intend to roll back, not
+preemptively, to see what's available); forward_definition re-applies a change after
 stepping back from it. None of these delete history — every checkpoint stays reachable.
 
 8. When the human says "go back" / "undo" / "revert" for a resource, don't guess which
-checkpoint they mean from memory of this conversation alone. Call list_*_snapshots first
+checkpoint they mean from memory of this conversation alone. Call list_snapshots first
 and treat its state_name/reason/change_summary/timestamp fields as the source of truth for
 what's actually recoverable, then cross-check that against what you and the human discussed
 (e.g. "the change we just made" should match the newest entry's reason/change_summary) before
 picking a state_name. If "go back" clearly means "undo the one change we just made" and the
-newest entry matches that, back_*_definition (no state_name) is simpler and correct; only
-reach for rollback_*_definition with an explicit state_name when the target is an earlier,
+newest entry matches that, back_definition (no state_name) is simpler and correct; only
+reach for rollback_definition with an explicit state_name when the target is an earlier,
 specifically-named checkpoint, or when the snapshot list disagrees with what you assumed
 from conversation context — the snapshot log is ground truth, your memory of the
 conversation is not.

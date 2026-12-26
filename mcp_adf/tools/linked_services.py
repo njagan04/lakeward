@@ -33,14 +33,8 @@ class _LinkedService(Kind):
         return None
 
 
-(
-    create_linked_service,
-    update_linked_service_definition,
-    list_linked_service_snapshots,
-    rollback_linked_service_definition,
-    back_linked_service_definition,
-    forward_linked_service_definition,
-) = tools(_LinkedService("linked service", "service_name", LinkedServiceResource))
+KIND = _LinkedService("linked service", "service_name", LinkedServiceResource)
+create_linked_service, update_linked_service_definition = tools(KIND)
 
 
 def get_linked_service(

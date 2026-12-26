@@ -40,7 +40,7 @@ class TriggerStateTest(unittest.TestCase):
             "trigger",
             "f1",
             "nightly",
-            definition=triggers._KIND.stored({**DEFINITION, "runtimeState": "Stopped"}),
+            definition=triggers.KIND.stored({**DEFINITION, "runtimeState": "Stopped"}),
             reason="t",
             state_name="created",
         )
@@ -76,8 +76,8 @@ class TriggerStateTest(unittest.TestCase):
             self.assertEqual(result, {"name": "nightly", "reason": "r", "runtime_state": state})
 
     def test_snapshots_never_hold_runtime_state(self):
-        self.assertNotIn("runtimeState", triggers._KIND.stored({**DEFINITION, "runtimeState": "Started"}))
-        self.assertIsNone(triggers._KIND.stored(None))
+        self.assertNotIn("runtimeState", triggers.KIND.stored({**DEFINITION, "runtimeState": "Started"}))
+        self.assertIsNone(triggers.KIND.stored(None))
 
 
 if __name__ == "__main__":

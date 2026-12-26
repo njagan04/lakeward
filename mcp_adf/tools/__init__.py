@@ -6,6 +6,7 @@ from mcp_adf.tools import (
     datasets,
     factories,
     global_parameters,
+    history,
     integration_runtimes,
     linked_services,
     pipelines,
@@ -23,6 +24,7 @@ _MODULES = (
     datasets,
     data_flows,
     global_parameters,
+    history,
 )
 
 

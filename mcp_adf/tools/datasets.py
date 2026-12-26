@@ -3,14 +3,8 @@ from azure.mgmt.datafactory.models import DatasetResource
 from mcp_adf.tools._shared import _client, _to_wire_dict
 from mcp_adf.tools._versioned import Kind, tools
 
-(
-    create_dataset,
-    update_dataset_definition,
-    list_dataset_snapshots,
-    rollback_dataset_definition,
-    back_dataset_definition,
-    forward_dataset_definition,
-) = tools(Kind("dataset", "dataset_name", DatasetResource))
+KIND = Kind("dataset", "dataset_name", DatasetResource)
+create_dataset, update_dataset_definition = tools(KIND)
 
 
 def list_datasets(

@@ -16,15 +16,8 @@ class _Trigger(Kind):
         return definition
 
 
-_KIND = _Trigger("trigger", "trigger_name", TriggerResource)
-(
-    create_trigger,
-    update_trigger_definition,
-    list_trigger_snapshots,
-    rollback_trigger_definition,
-    back_trigger_definition,
-    forward_trigger_definition,
-) = tools(_KIND)
+KIND = _Trigger("trigger", "trigger_name", TriggerResource)
+create_trigger, update_trigger_definition = tools(KIND)
 
 
 def get_trigger(

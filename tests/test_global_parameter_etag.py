@@ -9,7 +9,7 @@ from unittest import mock
 from azure.core.exceptions import HttpResponseError
 
 from mcp_adf.tools import _checkpoints as cp
-from mcp_adf.tools import _versioned
+from mcp_adf.tools import _versioned, history
 from mcp_adf.tools import global_parameters as gp
 
 TARGET = dict(factory_name="f1", subscription_id="s", resource_group="rg")
@@ -66,7 +66,7 @@ class GlobalParameterEtagTest(unittest.TestCase):
     def test_back_sends_the_etag_it_read(self):
         self.update()
         self.client.global_parameters.get.reset_mock()
-        gp.back_global_parameter_definition(global_parameter_name="env", reason="undo", **TARGET)
+        history.back_definition("global_parameter", "env", reason="undo", **TARGET)
         self.assertEqual(self.client.global_parameters.get.call_count, 1)
         headers = self.client.global_parameters.create_or_update.call_args.kwargs["headers"]
         self.assertEqual(headers, {"If-Match": '"etag-1"'})

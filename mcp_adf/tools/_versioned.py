@@ -173,17 +173,10 @@ def move(
 
 
 def tools(kind: Kind) -> tuple:
-    """The six history tools of one kind, called with the tool's own arguments:
-    create, update, list snapshots, rollback, back, forward."""
+    """The create and update tools of one kind, called with the tool's own arguments.
+    The other history tools take the kind as an argument: see history.py."""
 
-    def bind(fn, **fixed):
-        return lambda **args: fn(kind, args.pop(kind.arg), **args, **fixed)
+    def bind(fn):
+        return lambda **args: fn(kind, args.pop(kind.arg), **args)
 
-    return (
-        bind(create),
-        bind(update),
-        bind(snapshots),
-        bind(move),
-        bind(move, direction="back"),
-        bind(move, direction="forward"),
-    )
+    return bind(create), bind(update)

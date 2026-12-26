@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from mcp_adf.tools import _checkpoints as cp
-from mcp_adf.tools import _versioned
+from mcp_adf.tools import _versioned, history
 from mcp_adf.tools import linked_services as ls
 
 MASKED = {
@@ -16,7 +16,7 @@ MASKED = {
         "password": {"type": "SecureString", "value": "**********"},
     },
 }
-TARGET = dict(service_name="sql", factory_name="f1", subscription_id="s", resource_group="rg")
+TARGET = dict(factory_name="f1", subscription_id="s", resource_group="rg")
 
 
 class MaskedSecretTest(unittest.TestCase):
@@ -42,12 +42,14 @@ class MaskedSecretTest(unittest.TestCase):
 
     def test_rollback_to_masked_snapshot_changes_nothing(self):
         cp._push_snapshot("linkedservice", "f1", "sql", definition=MASKED, reason="t", state_name="initial")
-        result = ls.rollback_linked_service_definition(**TARGET, reason="undo", state_name="initial")
+        result = history.rollback_definition("linked_service", "sql", **TARGET, reason="undo", state_name="initial")
         self.assertEqual(result["error"], "masked_secret")
         self.client.linked_services.create_or_update.assert_not_called()
 
     def test_update_with_masked_secret_changes_nothing(self):
-        result = ls.update_linked_service_definition(**TARGET, definition=MASKED, reason="r", change_summary="c")
+        result = ls.update_linked_service_definition(
+            service_name="sql", **TARGET, definition=MASKED, reason="r", change_summary="c"
+        )
         self.assertEqual(result["error"], "masked_secret")
         self.client.linked_services.create_or_update.assert_not_called()
 
@@ -55,7 +57,7 @@ class MaskedSecretTest(unittest.TestCase):
         cp._push_snapshot("linkedservice", "f1", "sql", definition=MASKED, reason="t", state_name="a")
         cp._push_snapshot("linkedservice", "f1", "sql", definition={"type": "X"}, reason="t", state_name="b")
         self.client.linked_services.get.return_value.serialize.return_value = {"properties": {"type": "X"}}
-        result = ls.back_linked_service_definition(**TARGET, reason="undo")
+        result = history.back_definition("linked_service", "sql", **TARGET, reason="undo")
         self.assertEqual(result["error"], "masked_secret")
         self.client.linked_services.create_or_update.assert_not_called()
 

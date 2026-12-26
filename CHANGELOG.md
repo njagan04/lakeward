@@ -10,6 +10,7 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 - `update_*` on a resource that doesn't exist returns `<kind>_not_found` instead of an Azure error.
 
 ### Changed
+- **Breaking:** the history tools are one each instead of one per resource type: `back_definition`, `forward_definition`, `rollback_definition` and `list_snapshots` take a `resource_type` and a `name`. They replace 24 tools such as `back_pipeline_definition` (67 tools become 47), so clients load less. Update any approval rules that name the old tools.
 - `rollback_*` moves to the named checkpoint the way `back_*` and `forward_*` do, and returns `moved_to`, instead of adding a copy of it to the history.
 - One shared engine runs the history tools (create, update, snapshots, rollback, back, forward) of every resource kind (about 1,300 fewer lines).
 
