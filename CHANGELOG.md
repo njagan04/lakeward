@@ -14,6 +14,7 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 - Needs `mcp` 1.30 or later, which limits HTTP sessions and ends idle ones.
 
 ### Fixed
+- `get_activity_run_io` no longer comes back marked as failed: the server took the activity's own `error` for the tool's.
 - `get_trigger` returns the trigger's full `definition`. It returned only the name, type and state, although `update_trigger_definition` asks for its output, so an assistant had to guess the schedule and pipelines it was replacing.
 - A factory is no longer reported as "not found" when Azure refused the search: the message says so and names the role that is probably missing. `list_factories` explains an empty list when the login sees no subscriptions.
 - A refused `create_*` (a bad definition or a masked secret) no longer leaves a `before-creation` checkpoint behind.

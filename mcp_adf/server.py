@@ -152,7 +152,8 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
     # dict rather than raising — without this check those outcomes look identical to a real
     # success at the protocol level (isError=False), which a non-content-sniffing caller
     # (or the audit log) can't tell apart from an actual mutation having happened.
-    blocked = isinstance(result, dict) and "error" in result
+    # A tool's own error is text; an activity run's `error` (get_activity_run_io) is data.
+    blocked = isinstance(result, dict) and isinstance(result.get("error"), str)
     requires_confirmation = isinstance(result, dict) and result.get("requires_confirmation") is True
     _log_call_best_effort(
         name,

@@ -8,13 +8,14 @@ Smoke test against a real Data Factory, run by hand before a release. Not part o
 Starts the real server and talks to it as a client would, with your Azure login. Add
 `--env-file .env` after `uv run` to log in with AZURE_* variables from a file. Prints tool
 names, timings and counts, never definitions. The write part only touches resources
-it creates itself (lakeward_smoke_<time>), never runs or starts them, and removes them at the end.
+it creates itself (lakeward_smoke_<random>), never runs or starts them, and removes them at the end.
 """
 
 import argparse
 import asyncio
 import json
 import os
+import secrets
 import sys
 import tempfile
 import time
@@ -30,16 +31,19 @@ class Smoke:
         self.session, self.target, self.failures = session, {}, 0
         self.run_with: dict[str, str] | None = None  # tool -> its runner, with --tool-search
 
+    async def send(self, tool: str, arguments: dict):
+        """The raw tool call, through the search tools with --tool-search."""
+        if self.run_with is None:
+            return await self.session.call_tool(tool, arguments)
+        if tool not in self.run_with:
+            found = json.loads((await self.session.call_tool("find_tools", {"query": tool})).content[0].text)
+            self.run_with |= {t["tool_name"]: t["run_with"] for t in found["tools"]}
+        return await self.session.call_tool(self.run_with[tool], {"tool_name": tool, "arguments": arguments})
+
     async def call(self, tool: str, *, expect_error: str | None = None, show=None, **args) -> dict:
         """Calls a tool and prints one line. `expect_error` is the refusal the call must get."""
         start = time.perf_counter()
-        name, arguments = tool, {**self.target, **args}
-        if self.run_with is not None:
-            if tool not in self.run_with:
-                found = json.loads((await self.session.call_tool("find_tools", {"query": tool})).content[0].text)
-                self.run_with |= {t["tool_name"]: t["run_with"] for t in found["tools"]}
-            name, arguments = self.run_with[tool], {"tool_name": tool, "arguments": arguments}
-        result = await self.session.call_tool(name, arguments)
+        result = await self.send(tool, {**self.target, **args})
         ms = (time.perf_counter() - start) * 1000
         text = result.content[0].text if result.content else ""
         try:
@@ -109,6 +113,10 @@ async def read_only(s: Smoke, factory: str | None) -> None:
         show=lambda b: f"{len(b.get('failed_branches', []))} failed branches",
     )
     s.check(error.get("run_id") == failed["run_id"], "the diagnosed run is the one that failed at that time")
+    if leaf := error.get("leaf"):
+        ids = {"run_id": leaf["run_id"], "activity_run_id": leaf["activity_run_id"]}
+        payload = await s.send("get_activity_run_io", {**s.target, **ids})
+        s.check(not payload.isError, "the failed activity's input and output can be read")
 
 
 # Per resource type: the argument naming it, the tool that reads it back, and a definition that
@@ -224,7 +232,7 @@ async def write_cycles(s: Smoke, factory: str) -> None:
     """One cycle per resource type, at the same time: they don't depend on each other, except
     that the dataset needs the linked service."""
     s.target = {"factory_name": factory}
-    name = f"lakeward_smoke_{int(time.time())}"
+    name = f"lakeward_smoke_{secrets.token_hex(4)}"
     print(f"      writing to factory: {factory}, every resource is named {name}")
     miscased = {"activities": [{"name": "w", "type": "Wait", "typeProperties": {"wait_time_in_seconds": 1}}]}
     await s.call(
