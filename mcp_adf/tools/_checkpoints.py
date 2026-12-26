@@ -222,20 +222,25 @@ def _step_snapshot(kind: str, factory_name: str, resource_name: str, direction: 
 
 def _navigate(
     kind: str, factory_name: str, resource_name: str, name_key: str,
-    direction: str, reason: str, confirm_delete: bool,
+    direction: str | None, reason: str, confirm_delete: bool,
     delete_fn: Callable[[], dict | None], apply_fn: Callable[[dict], dict | None],
-    live_fn: Callable[[], dict | None],
+    live_fn: Callable[[], dict | None], state_name: str | None = None,
 ) -> dict:
     """
-    Shared back_*/forward_* engine for all four resource kinds. `delete_fn` deletes the
-    live resource (used when the target checkpoint predates its creation); `apply_fn`
-    pushes the target's stored definition to the live resource and returns an error dict
-    on failure, None on success; `live_fn` returns the live definition (None if it doesn't
-    exist) so outside edits are snapshotted before the step. Callers supply these as closures so this stays kind-
-    agnostic; see _step_snapshot for how the cursor moves without touching the index.
+    Shared rollback/back/forward engine for every resource kind: moves to the checkpoint
+    named `state_name`, or one step in `direction` ("back"/"forward") when it is None.
+    `delete_fn` deletes the live resource (used when the target checkpoint predates its
+    creation); `apply_fn` pushes the target's stored definition to the live resource and
+    returns an error dict on failure, None on success; `live_fn` returns the live definition
+    (None if it doesn't exist) so outside edits are snapshotted before the move. Only the
+    cursor moves, never the index (see _step_snapshot).
     """
     _record_drift(kind, factory_name, resource_name, live_fn())
-    target = _step_snapshot(kind, factory_name, resource_name, direction)
+    if state_name is None:
+        target = _step_snapshot(kind, factory_name, resource_name, direction)
+    else:
+        target = (_find_snapshot(kind, factory_name, resource_name, state_name)
+                  or {"error": "state_not_found", "state_name": state_name})
     if "error" in target:
         return {**target, name_key: resource_name}
 
@@ -247,7 +252,7 @@ def _navigate(
                 name_key: resource_name,
                 "target_state": target["state_name"],
                 "message": (
-                    f"Stepping {direction} to '{target['state_name']}' means this {kind} did not "
+                    f"Moving to '{target['state_name']}' means this {kind} did not "
                     "exist yet at that point — proceeding will DELETE the live resource in Azure. "
                     "Ask the human before proceeding; call again with confirm_delete=true only "
                     "after they agree."
