@@ -1,8 +1,7 @@
-from azure.core.exceptions import ResourceNotFoundError
 from azure.mgmt.datafactory.models import LinkedServiceResource
 
-from mcp_adf.tools._checkpoints import _ensure_baseline, _record_drift, _find_snapshot, _list_snapshots, _navigate, _push_snapshot
-from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict, _live
+from mcp_adf.tools._shared import _client, _to_wire_dict
+from mcp_adf.tools._versioned import Kind, tools
 
 
 def _masked_secrets(value, path: str = "") -> list[str]:
@@ -18,78 +17,25 @@ def _masked_secrets(value, path: str = "") -> list[str]:
     return []
 
 
-def _to_resource(definition: dict) -> tuple[LinkedServiceResource | None, dict | None]:
-    """Validated LinkedServiceResource for a write, or (None, error). Every write path
-    (create, update, rollback, back/forward) goes through here."""
-    masked = _masked_secrets(definition)
-    if masked:
-        return None, {
-            "error": "masked_secret",
-            "fields": masked,
-            "message": (
-                "These secrets are ADF's mask ('**********'), not the real values: writing them "
-                "would replace the real secrets. Nothing was changed. Put the real secret in "
-                "these fields, or use an Azure Key Vault reference instead of a SecureString."
-            ),
-        }
-    error = _reject_if_dropped_fields({"properties": definition}, LinkedServiceResource, "linked service")
-    if error:
-        return None, error
-    resource = LinkedServiceResource.deserialize({"properties": definition})
-    error = _reject_if_miscased(resource, "linked service")
-    if error:
-        return None, error
-    return resource, None
+class _LinkedService(Kind):
+    def check(self, definition: dict) -> dict | None:
+        """Every write path (create, update, rollback, back/forward) refuses ADF's secret mask."""
+        if masked := _masked_secrets(definition):
+            return {
+                "error": "masked_secret",
+                "fields": masked,
+                "message": (
+                    "These secrets are ADF's mask ('**********'), not the real values: writing them "
+                    "would replace the real secrets. Nothing was changed. Put the real secret in "
+                    "these fields, or use an Azure Key Vault reference instead of a SecureString."
+                ),
+            }
+        return None
 
 
-def create_linked_service(
-    service_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
-    definition: dict,
-    reason: str,
-    state_name: str | None = None,
-) -> dict:
-    """
-    Creates a brand-new linked service. Fails with an explicit error if a linked service
-    with this name already exists — use update_linked_service_definition to modify an
-    existing one instead. Records two checkpoints in this linked service's history:
-    "before-creation" (it didn't exist — rollback here deletes it) and one for the
-    just-created content, named `state_name` if given (default "created") — so
-    list_linked_service_snapshots and rollback_linked_service_definition work on it from
-    the start, same as any updated linked service. `definition` should be the same flat
-    shape get_linked_service_definition_raw/update_linked_service_definition use.
-    """
-    client = _client(subscription_id)
-
-    try:
-        client.linked_services.get(resource_group, factory_name, service_name)
-        return {"error": "linked_service_already_exists", "service_name": service_name}
-    except ResourceNotFoundError:
-        pass
-
-    _push_snapshot(
-        "linkedservice", factory_name, service_name,
-        definition=None, reason=reason, change_summary="linked service did not exist",
-        state_name="before-creation", action="create",
-    )
-
-    linked_service_resource, error = _to_resource(definition)
-    if error:
-        return error
-    created = client.linked_services.create_or_update(resource_group, factory_name, service_name, linked_service_resource)
-
-    saved = _push_snapshot(
-        "linkedservice", factory_name, service_name,
-        definition=_to_wire_dict(created), reason=reason, change_summary="linked service created",
-        state_name=state_name or "created",
-    )
-    return {
-        "service_name": service_name,
-        "created": True,
-        "reason": reason,
-        "saved_state_name": saved["state_name"],
-        "etag": created.etag,
-    }
+(create_linked_service, update_linked_service_definition, list_linked_service_snapshots,
+ rollback_linked_service_definition, back_linked_service_definition, forward_linked_service_definition) = tools(
+    _LinkedService("linked service", "service_name", LinkedServiceResource))
 
 
 def get_linked_service(
@@ -143,157 +89,3 @@ def get_linked_service_definition_raw(
     client = _client(subscription_id)
     svc = client.linked_services.get(resource_group, factory_name, service_name)
     return _to_wire_dict(svc)
-
-
-def update_linked_service_definition(
-    service_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
-    definition: dict,
-    reason: str,
-    change_summary: str,
-    state_name: str | None = None,
-) -> dict:
-    """
-    Overwrites a linked service's full definition (e.g. to correct a wrong host/port in
-    a `network`/`config` failure). If this linked service has no history yet, its as-found
-    content is captured as an "initial" checkpoint first. After applying the change, the
-    NEW content is pushed as a named checkpoint — see update_pipeline_definition for the
-    full history design. `definition` should be get_linked_service_definition_raw's output
-    with edits applied.
-    """
-    linked_service_resource, error = _to_resource(definition)
-    if error:
-        return error
-    client = _client(subscription_id)
-    current = client.linked_services.get(resource_group, factory_name, service_name)
-    _ensure_baseline("linkedservice", factory_name, service_name, _to_wire_dict(current), reason)
-
-    updated = client.linked_services.create_or_update(resource_group, factory_name, service_name, linked_service_resource)
-
-    saved = _push_snapshot(
-        "linkedservice", factory_name, service_name,
-        definition=_to_wire_dict(updated), reason=reason, change_summary=change_summary,
-        state_name=state_name,
-    )
-    return {
-        "service_name": service_name,
-        "updated": True,
-        "reason": reason,
-        "change_summary": change_summary,
-        "saved_state_name": saved["state_name"],
-        "etag": updated.etag,
-    }
-
-
-def list_linked_service_snapshots(
-    service_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
-) -> dict:
-    """Lists every named checkpoint saved for this linked service, oldest first."""
-    return {"service_name": service_name, "states": _list_snapshots("linkedservice", factory_name, service_name)}
-
-
-def rollback_linked_service_definition(
-    service_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
-    reason: str,
-    state_name: str,
-    confirm_delete: bool = False,
-) -> dict:
-    """
-    Jumps directly to any named checkpoint from list_linked_service_snapshots, regardless
-    of where it sits in history — nothing is ever deleted. For simple one-step undo/redo
-    without needing a state_name, use back_linked_service_definition /
-    forward_linked_service_definition instead.
-
-    If the target checkpoint predates the linked service's creation, applying it means
-    DELETING it — this returns {"requires_confirmation": true} instead of deleting; call
-    again with confirm_delete=true only after the human has agreed to that.
-    """
-    client = _client(subscription_id)
-
-    target = _find_snapshot("linkedservice", factory_name, service_name, state_name)
-    if target is None:
-        return {"error": "state_not_found", "service_name": service_name, "state_name": state_name}
-    _record_drift("linkedservice", factory_name, service_name, _live(lambda: client.linked_services.get(resource_group, factory_name, service_name)))
-
-    if target["action"] == "create":
-        if not confirm_delete:
-            return {
-                "requires_confirmation": True,
-                "would": "delete",
-                "service_name": service_name,
-                "target_state": target["state_name"],
-                "message": (
-                    f"'{target['state_name']}' predates this linked service's creation — rolling "
-                    "back to it means DELETING it in Azure. Ask the human before proceeding; call "
-                    "again with confirm_delete=true only after they agree."
-                ),
-            }
-        client.linked_services.delete(resource_group, factory_name, service_name)
-        _push_snapshot(
-            "linkedservice", factory_name, service_name,
-            definition=None, reason=reason, change_summary=f"rolled back to '{target['state_name']}'",
-            state_name=target["state_name"], action="create",
-        )
-        return {"service_name": service_name, "rolled_back_to": target["state_name"], "deleted": True, "reason": reason}
-
-    linked_service_resource, error = _to_resource(target["definition"])
-    if error:
-        return error
-    updated = client.linked_services.create_or_update(resource_group, factory_name, service_name, linked_service_resource)
-    _push_snapshot(
-        "linkedservice", factory_name, service_name,
-        definition=_to_wire_dict(updated), reason=reason, change_summary=f"rolled back to '{target['state_name']}'",
-        state_name=target["state_name"],
-    )
-    return {"service_name": service_name, "rolled_back_to": target["state_name"], "reason": reason}
-
-
-def _linked_service_navigate(
-    service_name: str, factory_name: str, subscription_id: str, resource_group: str,
-    reason: str, direction: str, confirm_delete: bool,
-) -> dict:
-    client = _client(subscription_id)
-
-    def apply(definition: dict) -> dict | None:
-        linked_service_resource, error = _to_resource(definition)
-        if error:
-            return error
-        client.linked_services.create_or_update(resource_group, factory_name, service_name, linked_service_resource)
-        return None
-
-    return _navigate(
-        "linkedservice", factory_name, service_name, "service_name", direction, reason, confirm_delete,
-        delete_fn=lambda: client.linked_services.delete(resource_group, factory_name, service_name),
-        live_fn=lambda: _live(lambda: client.linked_services.get(resource_group, factory_name, service_name)),
-        apply_fn=apply,
-    )
-
-
-def back_linked_service_definition(
-    service_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
-    reason: str,
-    confirm_delete: bool = False,
-) -> dict:
-    """Steps one checkpoint back through this linked service's history — see back_pipeline_definition."""
-    return _linked_service_navigate(
-        service_name, factory_name, subscription_id, resource_group,
-        reason, "back", confirm_delete,
-    )
-
-
-def forward_linked_service_definition(
-    service_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
-    reason: str,
-    confirm_delete: bool = False,
-) -> dict:
-    """Steps one checkpoint forward through this linked service's history — see forward_pipeline_definition."""
-    return _linked_service_navigate(
-        service_name, factory_name, subscription_id, resource_group,
-        reason, "forward", confirm_delete,
-    )
-
-
