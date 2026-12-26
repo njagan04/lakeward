@@ -6,9 +6,17 @@ from unittest import mock
 
 from mcp_adf.tools import pipelines
 
-RUNS = [NS(pipeline_name="p", run_id="r1", status="Failed", run_start="s", run_end="e",
-           invoked_by=NS(name="nightly", invoked_by_type="ScheduleTrigger")),
-        NS(pipeline_name="p", run_id="r2", status="Succeeded", run_start="s", run_end="e", invoked_by=None)]
+RUNS = [
+    NS(
+        pipeline_name="p",
+        run_id="r1",
+        status="Failed",
+        run_start="s",
+        run_end="e",
+        invoked_by=NS(name="nightly", invoked_by_type="ScheduleTrigger"),
+    ),
+    NS(pipeline_name="p", run_id="r2", status="Succeeded", run_start="s", run_end="e", invoked_by=None),
+]
 TARGET = dict(factory_name="f", subscription_id="s", resource_group="rg")
 
 
@@ -21,8 +29,16 @@ class RunRowsTest(unittest.TestCase):
 
     def test_rows(self):
         history = self.call(pipelines.get_pipeline_run_history, pipeline_name="p")
-        self.assertEqual(history[0], {"run_id": "r1", "status": "Failed", "start": "s", "end": "e",
-                                      "triggered_by": {"name": "nightly", "type": "ScheduleTrigger"}})
+        self.assertEqual(
+            history[0],
+            {
+                "run_id": "r1",
+                "status": "Failed",
+                "start": "s",
+                "end": "e",
+                "triggered_by": {"name": "nightly", "type": "ScheduleTrigger"},
+            },
+        )
         self.assertIsNone(history[1]["triggered_by"])
         listed = self.call(pipelines.list_pipeline_runs)
         self.assertEqual(listed[0], {"pipeline_name": "p", **history[0]})

@@ -1,4 +1,5 @@
 """Factory discovery and per-call target resolution (subscription, resource group, factory)."""
+
 import json
 import os
 import re

@@ -22,7 +22,7 @@ def _snapshot_dir(kind: str, factory_name: str, resource_name: str) -> Path:
     # Names come from tool arguments: never let one escape the snapshot folder
     # ("../x", "a/b", or a Windows drive like "C:x").
     leaf = f"{factory_name}__{resource_name}"
-    if any(c in leaf for c in '/\\:') or leaf in (".", ".."):
+    if any(c in leaf for c in "/\\:") or leaf in (".", ".."):
         raise ValueError(f"Invalid resource name for a snapshot: {leaf!r}")
     d = _SNAPSHOT_DIR / kind / leaf
     if not d.resolve().is_relative_to(_SNAPSHOT_DIR.resolve()):
@@ -69,8 +69,7 @@ def _read_blob(kind: str, factory_name: str, resource_name: str, digest: str | N
     # or corrupted on disk, and restoring it would push the wrong definition to Azure.
     if _hash_definition(definition) != digest:
         raise ValueError(
-            f"Snapshot file {path} does not match its hash {digest}: it was changed on disk. "
-            "Nothing was restored."
+            f"Snapshot file {path} does not match its hash {digest}: it was changed on disk. Nothing was restored."
         )
     return definition
 
@@ -104,9 +103,15 @@ def _slugify(text: str, max_len: int = 40) -> str:
 
 
 def _push_snapshot(
-    kind: str, factory_name: str, resource_name: str, *,
-    definition: dict | None, reason: str, change_summary: str | None = None,
-    state_name: str | None = None, action: str = "exists",
+    kind: str,
+    factory_name: str,
+    resource_name: str,
+    *,
+    definition: dict | None,
+    reason: str,
+    change_summary: str | None = None,
+    state_name: str | None = None,
+    action: str = "exists",
 ) -> dict:
     """
     Appends one line to this resource's index — a timestamped pointer at the content's
@@ -150,8 +155,13 @@ def _ensure_baseline(kind: str, factory_name: str, resource_name: str, current_d
     """
     if not _list_snapshots(kind, factory_name, resource_name):
         _push_snapshot(
-            kind, factory_name, resource_name, definition=current_definition, reason=reason,
-            change_summary="captured as first-seen state", state_name="initial",
+            kind,
+            factory_name,
+            resource_name,
+            definition=current_definition,
+            reason=reason,
+            change_summary="captured as first-seen state",
+            state_name="initial",
         )
     else:
         _record_drift(kind, factory_name, resource_name, current_definition)
@@ -172,9 +182,14 @@ def _record_drift(kind: str, factory_name: str, resource_name: str, live_definit
     if _hash_definition(live_definition) == current["hash"]:
         return
     _push_snapshot(
-        kind, factory_name, resource_name, definition=live_definition,
-        reason="changed outside this server", change_summary="found changed outside this server before a write",
-        state_name="outside-edit", action="exists" if live_definition is not None else "create",
+        kind,
+        factory_name,
+        resource_name,
+        definition=live_definition,
+        reason="changed outside this server",
+        change_summary="found changed outside this server before a write",
+        state_name="outside-edit",
+        action="exists" if live_definition is not None else "create",
     )
 
 
@@ -221,10 +236,17 @@ def _step_snapshot(kind: str, factory_name: str, resource_name: str, direction: 
 
 
 def _navigate(
-    kind: str, factory_name: str, resource_name: str, name_key: str,
-    direction: str | None, reason: str, confirm_delete: bool,
-    delete_fn: Callable[[], dict | None], apply_fn: Callable[[dict], dict | None],
-    live_fn: Callable[[], dict | None], state_name: str | None = None,
+    kind: str,
+    factory_name: str,
+    resource_name: str,
+    name_key: str,
+    direction: str | None,
+    reason: str,
+    confirm_delete: bool,
+    delete_fn: Callable[[], dict | None],
+    apply_fn: Callable[[dict], dict | None],
+    live_fn: Callable[[], dict | None],
+    state_name: str | None = None,
 ) -> dict:
     """
     Shared rollback/back/forward engine for every resource kind: moves to the checkpoint
@@ -239,8 +261,10 @@ def _navigate(
     if state_name is None:
         target = _step_snapshot(kind, factory_name, resource_name, direction)
     else:
-        target = (_find_snapshot(kind, factory_name, resource_name, state_name)
-                  or {"error": "state_not_found", "state_name": state_name})
+        target = _find_snapshot(kind, factory_name, resource_name, state_name) or {
+            "error": "state_not_found",
+            "state_name": state_name,
+        }
     if "error" in target:
         return {**target, name_key: resource_name}
 
@@ -269,5 +293,3 @@ def _navigate(
         return error
     _write_cursor(kind, factory_name, resource_name, target["sequence"])
     return {name_key: resource_name, "moved_to": target["state_name"], "reason": reason}
-
-

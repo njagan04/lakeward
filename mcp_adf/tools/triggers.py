@@ -17,13 +17,21 @@ class _Trigger(Kind):
 
 
 _KIND = _Trigger("trigger", "trigger_name", TriggerResource)
-(create_trigger, update_trigger_definition, list_trigger_snapshots, rollback_trigger_definition,
- back_trigger_definition, forward_trigger_definition) = tools(_KIND)
+(
+    create_trigger,
+    update_trigger_definition,
+    list_trigger_snapshots,
+    rollback_trigger_definition,
+    back_trigger_definition,
+    forward_trigger_definition,
+) = tools(_KIND)
 
 
 def get_trigger(
-    trigger_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
+    trigger_name: str,
+    factory_name: str,
+    subscription_id: str,
+    resource_group: str,
 ) -> dict:
     """Read-only. Reports whether a trigger is Started/Stopped/Disabled."""
     client = _client(subscription_id)
@@ -46,8 +54,10 @@ def _set_state(begin, client, resource_group: str, factory_name: str, trigger_na
 
 
 def start_trigger(
-    trigger_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
+    trigger_name: str,
+    factory_name: str,
+    subscription_id: str,
+    resource_group: str,
     reason: str,
 ) -> dict:
     """Starts a stopped/disabled trigger."""
@@ -56,8 +66,10 @@ def start_trigger(
 
 
 def stop_trigger(
-    trigger_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
+    trigger_name: str,
+    factory_name: str,
+    subscription_id: str,
+    resource_group: str,
     reason: str,
 ) -> dict:
     """
@@ -70,7 +82,8 @@ def stop_trigger(
 
 def list_triggers(
     factory_name: str,
-    subscription_id: str, resource_group: str,
+    subscription_id: str,
+    resource_group: str,
 ) -> dict:
     """Factory-wide trigger sweep — every trigger's name and runtime state in one call."""
     client = _client(subscription_id)
@@ -88,8 +101,10 @@ def list_triggers(
 
 
 def get_trigger_run_history(
-    trigger_name: str, factory_name: str,
-    subscription_id: str, resource_group: str,
+    trigger_name: str,
+    factory_name: str,
+    subscription_id: str,
+    resource_group: str,
     days: int = 7,
 ) -> dict:
     """
@@ -98,11 +113,13 @@ def get_trigger_run_history(
     fail, be rerun, or be cancelled independently of the pipeline it invokes.
     """
     client = _client(subscription_id)
-    run_filter = _recent(days=days, filters=[RunQueryFilter(operand="TriggerName", operator="Equals",
-                                                            values=[trigger_name])])
+    run_filter = _recent(
+        days=days, filters=[RunQueryFilter(operand="TriggerName", operator="Equals", values=[trigger_name])]
+    )
     runs = _all_runs(
         lambda p: client.trigger_runs.query_by_factory(resource_group, factory_name, p),
-        run_filter, "TriggerRunTimestamp",
+        run_filter,
+        "TriggerRunTimestamp",
     )
     return {
         "runs": [
@@ -120,8 +137,11 @@ def get_trigger_run_history(
 
 
 def rerun_trigger_run(
-    trigger_name: str, trigger_run_id: str, factory_name: str,
-    subscription_id: str, resource_group: str,
+    trigger_name: str,
+    trigger_run_id: str,
+    factory_name: str,
+    subscription_id: str,
+    resource_group: str,
     reason: str,
 ) -> dict:
     """
@@ -134,8 +154,11 @@ def rerun_trigger_run(
 
 
 def cancel_trigger_run(
-    trigger_name: str, trigger_run_id: str, factory_name: str,
-    subscription_id: str, resource_group: str,
+    trigger_name: str,
+    trigger_run_id: str,
+    factory_name: str,
+    subscription_id: str,
+    resource_group: str,
     reason: str,
 ) -> dict:
     """Cancels a specific in-progress trigger run (tumbling-window/event triggers)."""

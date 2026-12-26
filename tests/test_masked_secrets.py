@@ -22,10 +22,12 @@ class MaskedSecretTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        for patcher in (mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name)),
-                        mock.patch.object(ls, "_client"),
-                        # the shared history tools call the same client
-                        mock.patch.object(_versioned, "_client", new_callable=lambda: ls._client)):
+        for patcher in (
+            mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name)),
+            mock.patch.object(ls, "_client"),
+            # the shared history tools call the same client
+            mock.patch.object(_versioned, "_client", new_callable=lambda: ls._client),
+        ):
             self.addCleanup(patcher.stop)
             patcher.start()
         self.client = ls._client.return_value

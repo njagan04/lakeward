@@ -18,8 +18,10 @@ class VersionedTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        for patcher in (mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name)),
-                        mock.patch.object(_versioned, "_client")):
+        for patcher in (
+            mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name)),
+            mock.patch.object(_versioned, "_client"),
+        ):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.ops = _versioned._client.return_value.datasets
@@ -33,8 +35,14 @@ class VersionedTest(unittest.TestCase):
         ops = _versioned._client.return_value.pipelines
         ops.get.side_effect = ResourceNotFoundError("missing")
         miscased = {"activities": [{"name": "w", "type": "Wait", "typeProperties": {"wait_time_in_seconds": 5}}]}
-        result = pipelines.create_pipeline(pipeline_name="p1", factory_name="f1", subscription_id="s",
-                                           resource_group="rg", definition=miscased, reason="r")
+        result = pipelines.create_pipeline(
+            pipeline_name="p1",
+            factory_name="f1",
+            subscription_id="s",
+            resource_group="rg",
+            definition=miscased,
+            reason="r",
+        )
         self.assertIn("error", result)
         ops.create_or_update.assert_not_called()
         self.assertEqual(cp._list_snapshots("pipeline", "f1", "p1"), [])
@@ -47,8 +55,9 @@ class VersionedTest(unittest.TestCase):
     def test_create_refuses_an_existing_name(self):
         self.ops.get.side_effect = None
         self.ops.get.return_value.serialize.return_value = {"properties": DEFINITION}
-        self.assertEqual(datasets.create_dataset(**TARGET, definition=DEFINITION, reason="r")["error"],
-                         "dataset_already_exists")
+        self.assertEqual(
+            datasets.create_dataset(**TARGET, definition=DEFINITION, reason="r")["error"], "dataset_already_exists"
+        )
 
     def test_rollback_to_before_creation_asks_then_deletes(self):
         datasets.create_dataset(**TARGET, definition=DEFINITION, reason="r")
@@ -57,8 +66,9 @@ class VersionedTest(unittest.TestCase):
         asked = datasets.rollback_dataset_definition(**TARGET, reason="undo", state_name="before-creation")
         self.assertTrue(asked["requires_confirmation"])
         self.ops.delete.assert_not_called()
-        done = datasets.rollback_dataset_definition(**TARGET, reason="undo", state_name="before-creation",
-                                                    confirm_delete=True)
+        done = datasets.rollback_dataset_definition(
+            **TARGET, reason="undo", state_name="before-creation", confirm_delete=True
+        )
         self.assertEqual(done["moved_to"], "before-creation")
         self.ops.delete.assert_called_once_with("rg", "f1", "d1")
 
