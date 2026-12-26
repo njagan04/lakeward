@@ -80,15 +80,18 @@ You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and an Az
   "mcpServers": {
     "adf": {
       "command": "uvx",
-      "args": ["lakeward", "adf"]
+      "args": ["--from", "lakeward", "lakeward-adf"]
     }
   }
 }
 ```
 
-That's it: no keys, no config file. It uses whatever your Azure login can already reach. Prefer pip? `pip install lakeward`, then use `lakeward` as the command with `adf` as its argument.
+That's it: no keys, no config file. It uses whatever your Azure login can already reach. Prefer pip? `pip install lakeward`, then use `lakeward-adf` as the command.
 
 It starts **read-only**. To let the assistant make changes, add `"--allow-writes"` to the args. You still approve each change, and each one needs a reason, which goes in the audit log.
+
+> [!NOTE]
+> This page describes the next release. PyPI has v0.1.0, which has no HTTP mode or tool search and has separate undo tools for each resource type ([changelog](CHANGELOG.md)). To use the next release now, replace `"lakeward"` in the args with `"git+https://github.com/njagan04/lakeward"`.
 
 In VS Code you can [install it in one click](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522lakeward-adf%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522--from%2522%252C%2522lakeward%2522%252C%2522lakeward-adf%2522%255D%257D) instead.
 
@@ -97,7 +100,7 @@ Where the config goes:
 | Client | Config |
 |---|---|
 | Claude Desktop | `claude_desktop_config.json` |
-| Claude Code | `claude mcp add adf -- uvx lakeward adf`, or `.mcp.json` in a project |
+| Claude Code | `claude mcp add adf -- uvx --from lakeward lakeward-adf`, or `.mcp.json` in a project |
 | Cursor | `~/.cursor/mcp.json` |
 | Windsurf | `~/.codeium/windsurf/mcp_config.json` |
 | Cline / Roo Code | MCP Servers panel, then Configure |
@@ -122,7 +125,7 @@ It's a normal MCP server, so any MCP client library can drive it over stdio:
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-server = StdioServerParameters(command="uvx", args=["lakeward", "adf"])
+server = StdioServerParameters(command="uvx", args=["--from", "lakeward", "lakeward-adf"])
 async with stdio_client(server) as (read, write), ClientSession(read, write) as session:
     await session.initialize()
     tools = await session.list_tools()
@@ -132,7 +135,7 @@ async with stdio_client(server) as (read, write), ClientSession(read, write) as 
 To share one server with a team's chatbot, run it over HTTP. It then acts as its own Azure identity for every caller, so each request needs its token:
 
 ```bash
-lakeward adf --transport http   # http://127.0.0.1:8765/mcp, token in ~/.lakeward/adf/http-token
+lakeward-adf --transport http   # http://127.0.0.1:8765/mcp, token in ~/.lakeward/adf/http-token
 ```
 
 It only listens on localhost. To serve it on another address, put a TLS proxy in front and pass `--host`, `--allowed-host` and `--behind-tls-proxy`. Read [HTTP mode in SECURITY.md](SECURITY.md#http-mode) first: anyone with the token can do everything the server can.
