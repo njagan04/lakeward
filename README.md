@@ -15,7 +15,7 @@ with a snapshot before every change and your approval on every write.
 [![MCP](https://img.shields.io/badge/MCP-server-8B5CF6)](https://modelcontextprotocol.io/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-D7FF3A)](https://github.com/njagan04/lakeward/blob/dev/LICENSE)
 
-<a href="https://github.com/user-attachments/assets/d13addd7-8b40-4e38-a19d-55f9320e0460"><img src="https://raw.githubusercontent.com/njagan04/lakeward/dev/.github/assets/lakeward-intro.webp" alt="Lakeward in 29 seconds: an outside edit breaks prod, the agent finds the real error, you approve the fix, and every change can be undone" width="860"></a>
+<img src="https://raw.githubusercontent.com/njagan04/lakeward/dev/.github/assets/lakeward-intro.webp" alt="Lakeward in 29 seconds: an outside edit breaks prod, the agent finds the real error, you approve the fix, and every change can be undone" width="860">
 
 [Install](#install) · [What it does](#what-it-does) · [How changes stay safe](#what-happens-when-it-changes-something) · [Tools](https://github.com/njagan04/lakeward/blob/dev/mcp_adf/README.md) · [Contributing](https://github.com/njagan04/lakeward/blob/dev/CONTRIBUTING.md)
 
