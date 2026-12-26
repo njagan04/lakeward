@@ -11,7 +11,7 @@ Lakeward servers act on real data platforms with the user's own credentials, so 
 | Threat | Defence |
 |---|---|
 | Prompt injection: text planted in run errors, outputs or definitions that tries to make the AI act | Server instructions treat all tool output as data; every write needs an explicit `reason` and shows up in the client for approval; the server is read-only by default, and write tools don't exist until it is started with `--allow-writes` |
-| A bad or unwanted change | Snapshot before every change, including edits made outside the server; back, forward and rollback to any checkpoint; deletes ask for confirmation |
+| A bad or unwanted change | Snapshot before every change to a definition, including edits made outside the server; back, forward and rollback to any checkpoint; deletes ask for confirmation |
 | Secrets leaking | The audit log records definitions only as fingerprints, write results only as plain outcome fields and errors only as type and code, and redacts what's left; masked secrets returned by the platform are never written back over real ones |
 | Credentials passed in tool arguments | Credentials come only from the ambient login; caller arguments can't override them |
 | Paths and names from tool arguments | Names are checked against the platform's rules; snapshot files can't be written outside the state folder |

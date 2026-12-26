@@ -1,6 +1,6 @@
 [project]
 name = "lakeward"
-version = "0.1.1"
+version = "0.2.0"
 description = "Open MCP servers for data platforms with safe, reversible writes: Azure Data Factory first; Databricks, Fabric, Synapse and dbt next."
 readme = "README.md"
 license = "MIT"

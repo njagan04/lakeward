@@ -13,11 +13,11 @@ with a snapshot before every change and your approval on every write.
 [![PyPI](https://img.shields.io/pypi/v/lakeward?color=8B5CF6)](https://pypi.org/project/lakeward/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-8B5CF6)](https://www.python.org/)
 [![MCP](https://img.shields.io/badge/MCP-server-8B5CF6)](https://modelcontextprotocol.io/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-D7FF3A)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-D7FF3A)](https://github.com/njagan04/lakeward/blob/dev/LICENSE)
 
-<a href="https://github.com/user-attachments/assets/d13addd7-8b40-4e38-a19d-55f9320e0460"><img src=".github/assets/lakeward-intro.webp" alt="Lakeward in 29 seconds: an outside edit breaks prod, the agent finds the real error, you approve the fix, and every change can be undone" width="860"></a>
+<a href="https://github.com/user-attachments/assets/d13addd7-8b40-4e38-a19d-55f9320e0460"><img src="https://raw.githubusercontent.com/njagan04/lakeward/dev/.github/assets/lakeward-intro.webp" alt="Lakeward in 29 seconds: an outside edit breaks prod, the agent finds the real error, you approve the fix, and every change can be undone" width="860"></a>
 
-[Install](#install) · [What it does](#what-it-does) · [How changes stay safe](#what-happens-when-it-changes-something) · [Tools](mcp_adf/README.md) · [Contributing](CONTRIBUTING.md)
+[Install](#install) · [What it does](#what-it-does) · [How changes stay safe](#what-happens-when-it-changes-something) · [Tools](https://github.com/njagan04/lakeward/blob/dev/mcp_adf/README.md) · [Contributing](https://github.com/njagan04/lakeward/blob/dev/CONTRIBUTING.md)
 
 </div>
 
@@ -34,7 +34,7 @@ Claude, GitHub Copilot, Cursor, Windsurf, Cline, your own agent or a local LLM. 
 <td width="50%" valign="top">
 
 **🔎 Straight into your data platform**<br>
-Uses the login you already have, no keys or config. Reads run history, real errors and live definitions, follows nested pipelines to the step that actually failed, and builds, fixes and reruns pipelines.
+Uses the login you already have, no keys or config. Reads run history, real errors and live definitions, follows nested pipelines to the step that actually failed, then fixes it and reruns from there. Builds new pipelines too.
 
 </td>
 </tr>
@@ -90,9 +90,6 @@ That's it: no keys, no config file. It uses whatever your Azure login can alread
 
 It starts **read-only**. To let the assistant make changes, add `"--allow-writes"` to the args. You still approve each change, and each one needs a reason, which goes in the audit log.
 
-> [!NOTE]
-> This page describes the next release. PyPI has v0.1.0, which has no HTTP mode or tool search and has separate undo tools for each resource type ([changelog](CHANGELOG.md)). To use the next release now, replace `"lakeward"` in the args with `"git+https://github.com/njagan04/lakeward"`.
-
 In VS Code you can [install it in one click](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522lakeward-adf%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522--from%2522%252C%2522lakeward%2522%252C%2522lakeward-adf%2522%255D%257D) instead.
 
 Where the config goes:
@@ -106,16 +103,17 @@ Where the config goes:
 | Cline / Roo Code | MCP Servers panel, then Configure |
 | VS Code (Copilot) | `.vscode/mcp.json`, under `"servers"` instead of `"mcpServers"` |
 
-The [ADF README](mcp_adf/README.md) lists all 49 tools and the optional settings.
+The [ADF README](https://github.com/njagan04/lakeward/blob/dev/mcp_adf/README.md) lists all 49 tools and the optional settings.
 
 ## What happens when it changes something
 
 - It reads first: run history, the actual error, the live definition.
 - Before writing, it saves the current definition, including edits someone made in ADF Studio in the meantime.
 - `back_definition`, `forward_definition` and `rollback_definition` move through that history.
+- If the factory is connected to Git, it says so first: a change to the live factory also has to go into the repository, or the next publish overwrites it.
 - Every call goes into a local audit log: what was done and why, never secrets or data.
 
-The rules every Lakeward server follows are written down in [CONTRIBUTING.md](CONTRIBUTING.md#the-server-contract).
+The rules every Lakeward server follows are written down in [CONTRIBUTING.md](https://github.com/njagan04/lakeward/blob/dev/CONTRIBUTING.md#the-server-contract).
 
 ## Using it from your own code
 
@@ -138,10 +136,10 @@ To share one server with a team's chatbot, run it over HTTP. It then acts as its
 lakeward-adf --transport http   # http://127.0.0.1:8765/mcp, token in ~/.lakeward/adf/http-token
 ```
 
-It only listens on localhost. To serve it on another address, put a TLS proxy in front and pass `--host`, `--allowed-host` and `--behind-tls-proxy`. Read [HTTP mode in SECURITY.md](SECURITY.md#http-mode) first: anyone with the token can do everything the server can.
+It only listens on localhost. To serve it on another address, put a TLS proxy in front and pass `--host`, `--allowed-host` and `--behind-tls-proxy`. Read [HTTP mode in SECURITY.md](https://github.com/njagan04/lakeward/blob/dev/SECURITY.md#http-mode) first: anyone with the token can do everything the server can.
 
 ## Contributing
 
-Issues and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) has the setup. Security reports go through [SECURITY.md](SECURITY.md). Release notes are in [CHANGELOG.md](CHANGELOG.md).
+Issues and pull requests are welcome; [CONTRIBUTING.md](https://github.com/njagan04/lakeward/blob/dev/CONTRIBUTING.md) has the setup. Security reports go through [SECURITY.md](https://github.com/njagan04/lakeward/blob/dev/SECURITY.md). Release notes are in [CHANGELOG.md](https://github.com/njagan04/lakeward/blob/dev/CHANGELOG.md).
 
 MIT licensed.
