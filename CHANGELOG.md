@@ -6,8 +6,10 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 
 ### Added
 - **Tool search** (`--tool-search`, off by default) for clients that load every tool into the model's context: they see `find_tools`, `run_read_tool` and `run_write_tool` instead, and the server finds the right tool by keywords. Nothing extra to install.
+- Each GitHub release has the package files and their signature, so you can check that a download was built by this repository ([how](https://github.com/njagan04/lakeward/blob/dev/SECURITY.md#checking-a-download)).
 
 ### Security
+- Security reports get a first reply within 7 days ([policy](https://github.com/njagan04/lakeward/blob/dev/SECURITY.md#reporting-a-vulnerability)).
 - Changes to the same resource now wait for each other. Made at the same time (several HTTP callers, or parallel tool calls), they could leave the history pointing at the wrong version, so an undo restored the wrong one.
 - HTTP mode logs refused requests with the caller's address, and the audit log records write attempts on a read-only server.
 - HTTP mode refuses to start with a token file that other users can open or own.

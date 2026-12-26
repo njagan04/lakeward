@@ -17,7 +17,7 @@ Lakeward servers act on real data platforms with the user's own credentials, so 
 | Paths and names from tool arguments | Names are checked against the platform's rules; snapshot files can't be written outside the state folder |
 | Someone reaching a self-hosted server (HTTP mode) | See [HTTP mode](#http-mode) |
 | A tampered snapshot | Snapshots are content-addressed and rehashed before restore; a mismatch stops the restore |
-| Supply chain | Locked dependencies (`uv.lock`), Dependabot, CodeQL, OpenSSF Scorecard, actions pinned to commit SHAs, releases published to PyPI by Trusted Publishing with attestations |
+| Supply chain | Locked dependencies (`uv.lock`), Dependabot, CodeQL, OpenSSF Scorecard, actions pinned to commit SHAs, releases published to PyPI by Trusted Publishing with attestations, and [signed files](#checking-a-download) on the GitHub release |
 
 ### HTTP mode
 
@@ -50,11 +50,23 @@ Local state (audit log and snapshots, `~/.lakeward/<platform>` by default) holds
 Please **do not open a public issue**. Use GitHub's private vulnerability reporting instead:
 **Security** tab > **Report a vulnerability** on this repository.
 
-Include what you found, how to reproduce it, and the impact you expect. You will get an acknowledgement within a few days, and a fix or a plan before any public disclosure.
+Include what you found, how to reproduce it, and the impact you expect. You will get a first reply **within 7 days**, and a fix or a plan before any public disclosure.
+
+Please don't include real credentials or a customer's data in a report. Tell us if you want to be credited in the changelog.
 
 ## Supported versions
 
 Only the latest commit on the default branch (`dev`) and the latest release receive security fixes.
+
+## Checking a download
+
+Releases after v0.1.1 have the package files on their GitHub release, signed by the release workflow. To check that a file was built by this repository and not changed since, with the [GitHub CLI](https://cli.github.com/):
+
+```bash
+gh attestation verify <file> --repo njagan04/lakeward --signer-workflow njagan04/lakeward/.github/workflows/release.yml
+```
+
+The files on PyPI are the same ones, so the command works for them too.
 
 ## What is in scope
 
