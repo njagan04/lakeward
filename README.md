@@ -17,6 +17,13 @@ with a snapshot before every change and your approval on every write.
 
 <img src=".github/assets/lakeward-intro.webp" alt="Lakeward in 29 seconds: an outside edit breaks prod, the agent finds the real error, you approve the fix, and every change can be undone" width="860">
 
+<details>
+<summary><b>▶ Watch with sound</b> (29 s)</summary>
+
+https://github.com/user-attachments/assets/d13addd7-8b40-4e38-a19d-55f9320e0460
+
+</details>
+
 [Install](#install) · [What it does](#what-it-does) · [How changes stay safe](#what-happens-when-it-changes-something) · [Tools](mcp_adf/README.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
