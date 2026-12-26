@@ -3,7 +3,7 @@ from mcp.types import Tool, ToolAnnotations
 TOOLS = [
     Tool(
         name="create_trigger",
-        description='Create a new trigger; fails if the name exists (use update_trigger_definition). `definition` is the shape get_trigger returns. Undo with rollback_definition to "before-creation". Created Stopped: call start_trigger once verified.',
+        description='Create a new trigger; fails if the name exists (use update_trigger_definition). `definition` is the shape of the `definition` get_trigger returns. Undo with rollback_definition to "before-creation". Created Stopped: call start_trigger once verified.',
         inputSchema={
             "type": "object",
             "properties": {
@@ -29,7 +29,7 @@ TOOLS = [
     ),
     Tool(
         name="get_trigger",
-        description="Get a trigger's runtime state (Started/Stopped/Disabled).",
+        description="A trigger's runtime state (Started/Stopped/Disabled) and its full `definition`: schedule or event settings and the pipelines it starts. Edit that for update_trigger_definition.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -41,7 +41,7 @@ TOOLS = [
     ),
     Tool(
         name="update_trigger_definition",
-        description="Replace the trigger's full definition with `definition` (get_trigger's output with your edits; there is no partial patch). Snapshots the current state first; undo with back_definition. Doesn't start or stop it (use start_trigger/stop_trigger).",
+        description="Replace the trigger's full definition with `definition` (the `definition` get_trigger returns, with your edits; there is no partial patch). Snapshots the current state first; undo with back_definition. Doesn't start or stop it (use start_trigger/stop_trigger).",
         inputSchema={
             "type": "object",
             "properties": {

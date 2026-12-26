@@ -6,6 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import mock
 
+from azure.mgmt.datafactory.models import TriggerResource
+
 from mcp_adf.tools import _checkpoints as cp
 from mcp_adf.tools import _versioned, triggers
 
@@ -74,6 +76,34 @@ class TriggerStateTest(unittest.TestCase):
             )
             getattr(self.client.triggers, begin).return_value.result.assert_called()
             self.assertEqual(result, {"name": "nightly", "reason": "r", "runtime_state": state})
+
+    def test_what_get_trigger_returns_can_be_written_back_whole(self):
+        live = {
+            "type": "ScheduleTrigger",
+            # the SDK writes times with milliseconds
+            "typeProperties": {
+                "recurrence": {"frequency": "Day", "interval": 1, "startTime": "2026-01-01T00:00:00.000Z"}
+            },
+            "pipelines": [{"pipelineReference": {"referenceName": "load", "type": "PipelineReference"}}],
+        }
+        self.client.triggers.get.return_value = TriggerResource.deserialize(
+            {"properties": {**live, "runtimeState": "Started"}}
+        )
+        self.client.triggers.create_or_update.side_effect = lambda rg, f, n, written: written
+        read = triggers.get_trigger("nightly", "f1", "s", "rg")
+        self.assertEqual((read["runtime_state"], read["definition"]), ("Started", live))
+        result = triggers.update_trigger_definition(
+            trigger_name="nightly",
+            factory_name="f1",
+            subscription_id="s",
+            resource_group="rg",
+            definition=read["definition"],
+            reason="r",
+            change_summary="nothing",
+        )
+        self.assertTrue(result.get("updated"), result)
+        written = self.client.triggers.create_or_update.call_args.args[-1].serialize()["properties"]
+        self.assertEqual(written, live)
 
     def test_snapshots_never_hold_runtime_state(self):
         self.assertNotIn("runtimeState", triggers.KIND.stored({**DEFINITION, "runtimeState": "Started"}))

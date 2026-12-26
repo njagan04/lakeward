@@ -193,7 +193,7 @@ Create it with `az role definition create --role-definition @lakeward-adf-reader
 | Tool | Type | What it's for |
 |---|---|---|
 | `list_triggers` | read-only | Factory-wide sweep — every trigger's name, type, runtime state. |
-| `get_trigger` | read-only | One trigger's runtime state (Started/Stopped/Disabled). |
+| `get_trigger` | read-only | One trigger's runtime state (Started/Stopped/Disabled) and full definition, the editable input to `update_trigger_definition`. |
 | `get_trigger_run_history` | read-only | Trigger-run history — needed for tumbling-window/event triggers, where the trigger run (not the pipeline run it invokes) is the unit that fails/reruns/cancels. |
 | `create_trigger` | mutating | Create a brand-new trigger (e.g. a ScheduleTrigger); fails if the name already exists. Created Stopped. |
 | `update_trigger_definition` | mutating | Overwrite a trigger's full definition to apply a fix (e.g. correct a schedule). |

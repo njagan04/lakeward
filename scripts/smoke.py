@@ -3,12 +3,12 @@ Smoke test against a real Data Factory, run by hand before a release. Not part o
 
     uv run python scripts/smoke.py                          # read-only, first factory found
     uv run python scripts/smoke.py --factory NAME           # read-only, that factory
-    uv run python scripts/smoke.py --write-factory NAME     # also creates and deletes one pipeline
+    uv run python scripts/smoke.py --write-factory NAME     # also creates and deletes one of each resource type
 
 Starts the real server and talks to it as a client would, with your Azure login. Add
 `--env-file .env` after `uv run` to log in with AZURE_* variables from a file. Prints tool
-names, timings and counts, never definitions. The write part only touches a pipeline it
-creates itself (lakeward_smoke_<time>), never runs it, and removes it at the end.
+names, timings and counts, never definitions. The write part only touches resources
+it creates itself (lakeward_smoke_<time>), never runs or starts them, and removes them at the end.
 """
 
 import argparse
@@ -49,7 +49,8 @@ class Smoke:
         refused = "requires_confirmation" if body.get("requires_confirmation") else body.get("error")
         ok = refused == expect_error
         detail = (show(body) if show and not refused else refused) or ""
-        self.report(ok, f"{tool:32} {ms:7.0f} ms  {' '.join(str(detail).split())[:400]}")
+        tool += f" ({args['resource_type']})" if "resource_type" in args else ""
+        self.report(ok, f"{tool:38} {ms:7.0f} ms  {' '.join(str(detail).split())[:400]}")
         return body
 
     def report(self, ok: bool, line: str) -> None:
@@ -110,22 +111,67 @@ async def read_only(s: Smoke, factory: str | None) -> None:
     s.check(error.get("run_id") == failed["run_id"], "the diagnosed run is the one that failed at that time")
 
 
-async def write_cycle(s: Smoke, factory: str) -> None:
-    """Create, update, back, forward and roll back one pipeline, checking the live definition each time."""
-    s.target = {"factory_name": factory}
-    pipeline = {"pipeline_name": f"lakeward_smoke_{int(time.time())}"}
-    history = {"resource_type": "pipeline", "name": pipeline["pipeline_name"]}
+# Per resource type: the argument naming it, the tool that reads it back, and a definition that
+# holds `text`, so a read shows which state is live. Nothing here connects anywhere or runs.
+def _kinds(linked_service: str) -> dict:
+    wait = {"name": "wait", "type": "Wait", "typeProperties": {"waitTimeInSeconds": 1}}
+    recurrence = {"frequency": "Day", "interval": 1, "startTime": "2030-01-01T00:00:00Z", "timeZone": "UTC"}
+    http = {"url": "https://example.com", "authenticationType": "Anonymous"}
+    empty_flow = {"sources": [], "sinks": [], "transformations": [], "scriptLines": []}
+    reference = {"referenceName": linked_service, "type": "LinkedServiceReference"}
+    location = {"location": {"type": "HttpServerLocation"}}
+    return {
+        "pipeline": (
+            "pipeline_name",
+            "get_pipeline_definition_raw",
+            lambda text: {"description": text, "activities": [wait]},
+        ),
+        "trigger": (
+            "trigger_name",
+            "get_trigger",
+            lambda text: {
+                "type": "ScheduleTrigger",
+                "description": text,
+                "typeProperties": {"recurrence": recurrence},
+            },
+        ),
+        "linked_service": (
+            "service_name",
+            "get_linked_service_definition_raw",
+            lambda text: {"type": "HttpServer", "description": text, "typeProperties": http},
+        ),
+        "dataset": (
+            "dataset_name",
+            "get_dataset_definition_raw",
+            lambda text: {
+                "type": "Json",
+                "description": text,
+                "linkedServiceName": reference,
+                "typeProperties": location,
+            },
+        ),
+        "data_flow": (
+            "data_flow_name",
+            "get_data_flow_definition",
+            lambda text: {"type": "MappingDataFlow", "description": text, "typeProperties": empty_flow},
+        ),
+        "global_parameter": (
+            "global_parameter_name",
+            "get_global_parameter_definition_raw",
+            lambda text: {"type": "String", "value": text},
+        ),
+    }
+
+
+async def write_cycle(s: Smoke, resource_type: str, name: str, while_it_exists=None) -> None:
+    """Create, update, back, forward and roll back one resource, checking the live definition each time."""
+    argument, getter, definition = _kinds(name)[resource_type]
+    resource, history = {argument: name}, {"resource_type": resource_type, "name": name}
     reason = "Lakeward smoke test"
-    print(f"      writing to factory: {factory}, pipeline: {pipeline['pipeline_name']}")
 
-    def definition(seconds: int, key: str = "waitTimeInSeconds") -> dict:
-        return {"activities": [{"name": "wait", "type": "Wait", "typeProperties": {key: seconds}}]}
-
-    async def live_is(seconds: int) -> None:
-        body = await s.call("get_pipeline_definition_raw", **pipeline)
-        activity = (body.get("activities") or [{}])[0]
-        found = activity.get("typeProperties", {}).get("waitTimeInSeconds")
-        s.check(found == seconds, f"the live pipeline waits {seconds} s (found {found})")
+    async def live_is(state: str) -> None:
+        body = await s.call(getter, **resource)
+        s.check(f"smoke {state}" in json.dumps(body), f"{resource_type}: state '{state}' is live")
 
     async def undo(confirm: bool, **expect) -> dict:
         return await s.call(
@@ -137,54 +183,71 @@ async def write_cycle(s: Smoke, factory: str) -> None:
             **expect,
         )
 
-    wrong = definition(1, key="wait_time_in_seconds")
-    await s.call(
-        "create_pipeline", **pipeline, definition=wrong, reason=reason, expect_error="possible_dropped_nested_fields"
-    )
-    created = await s.call("create_pipeline", **pipeline, definition=definition(1), reason=reason, state_name="one")
+    create = f"create_{resource_type}"
+    first = definition("smoke one")
+    created = await s.call(create, **resource, definition=first, reason=reason, state_name="one")
     if not created.get("created"):
-        return s.check(False, f"not created, rest skipped; check the factory for {pipeline['pipeline_name']}")
-    deleted = False
+        return s.check(False, f"{resource_type} not created, rest skipped; check the factory for {name}")
     try:
-        await live_is(1)
+        await live_is("one")
+        exists = f"{resource_type}_already_exists"
+        await s.call(create, **resource, definition=first, reason=reason, expect_error=exists)
         await s.call(
-            "create_pipeline",
-            **pipeline,
-            definition=definition(9),
+            f"update_{resource_type}_definition",
+            **resource,
+            definition=definition("smoke two"),
             reason=reason,
-            expect_error="pipeline_already_exists",
-        )
-        await s.call(
-            "update_pipeline_definition",
-            **pipeline,
-            definition=definition(2),
-            reason=reason,
-            change_summary="wait 2 s",
+            change_summary="second state",
             state_name="two",
         )
-        await live_is(2)
+        await live_is("two")
         await s.call("back_definition", **history, reason=reason)
-        await live_is(1)
+        await live_is("one")
         await s.call("forward_definition", **history, reason=reason)
-        await live_is(2)
+        await live_is("two")
         await s.call("rollback_definition", **history, reason=reason, state_name="one")
-        await live_is(1)
+        await live_is("one")
         states = await s.call("list_snapshots", **history)
         names = [e["state_name"] for e in states.get("states", [])]
-        s.check(names == ["before-creation", "one", "two"], f"history: {names}")
+        s.check(names == ["before-creation", "one", "two"], f"{resource_type} history: {names}")
         await undo(False, expect_error="requires_confirmation")
+        if while_it_exists:
+            await while_it_exists
     finally:
-        deleted = (await undo(True)).get("deleted") is True
-        if not deleted:
-            print(f"\nDELETE BY HAND: pipeline {pipeline['pipeline_name']} in factory {factory}")
-    left = await s.call("list_pipelines", show=lambda b: f"{len(b['pipelines'])} pipelines")
-    s.check(pipeline["pipeline_name"] not in left.get("pipelines", [""]), "the test pipeline is gone")
+        if (await undo(True)).get("deleted") is not True:
+            print(f"\nDELETE BY HAND: {resource_type} {name} in factory {s.target['factory_name']}")
+    left = await s.call(f"list_{resource_type}s")
+    s.check(f"{resource_type}s" in left and name not in json.dumps(left), f"{resource_type}: the test one is gone")
+
+
+async def write_cycles(s: Smoke, factory: str) -> None:
+    """One cycle per resource type, at the same time: they don't depend on each other, except
+    that the dataset needs the linked service."""
+    s.target = {"factory_name": factory}
+    name = f"lakeward_smoke_{int(time.time())}"
+    print(f"      writing to factory: {factory}, every resource is named {name}")
+    miscased = {"activities": [{"name": "w", "type": "Wait", "typeProperties": {"wait_time_in_seconds": 1}}]}
+    await s.call(
+        "create_pipeline",
+        pipeline_name=name,
+        definition=miscased,
+        reason="Lakeward smoke test",
+        expect_error="possible_dropped_nested_fields",
+    )
+    results = await asyncio.gather(
+        write_cycle(s, "linked_service", name, while_it_exists=write_cycle(s, "dataset", name)),
+        *(write_cycle(s, kind, name) for kind in ("pipeline", "trigger", "data_flow", "global_parameter")),
+        return_exceptions=True,  # one failing must not cut off another's clean-up
+    )
+    for error in results:
+        if error:
+            s.check(False, f"write cycle stopped: {error!r}")
 
 
 async def main() -> int:
     parser = argparse.ArgumentParser(description="Smoke test against a real Data Factory.")
     parser.add_argument("--factory", help="factory for the read-only part (default: ADF_FACTORY_NAME, else the first)")
-    parser.add_argument("--write-factory", help="scratch factory to create and delete a test pipeline in")
+    parser.add_argument("--write-factory", help="scratch factory to create and delete test resources in")
     parser.add_argument("--tool-search", action="store_true", help="run every call through the search tools")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as home:  # never the user's own history and audit log
@@ -202,7 +265,7 @@ async def main() -> int:
                 smoke.run_with = {}
             await read_only(smoke, args.factory or args.write_factory)
             if args.write_factory and not smoke.failures:  # don't write when reading already fails
-                await write_cycle(smoke, args.write_factory)
+                await write_cycles(smoke, args.write_factory)
     print(f"\n{'FAILED: ' + str(smoke.failures) + ' checks' if smoke.failures else 'All checks passed'}")
     return 1 if smoke.failures else 0
 

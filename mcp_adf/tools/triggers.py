@@ -1,6 +1,6 @@
 from azure.mgmt.datafactory.models import RunQueryFilter, TriggerResource
 
-from mcp_adf.tools._shared import _all_runs, _client, _recent
+from mcp_adf.tools._shared import _all_runs, _client, _recent, _to_wire_dict
 from mcp_adf.tools._versioned import Kind, tools
 
 
@@ -26,7 +26,8 @@ def get_trigger(
     subscription_id: str,
     resource_group: str,
 ) -> dict:
-    """Read-only. Reports whether a trigger is Started/Stopped/Disabled."""
+    """Read-only. Whether a trigger is Started/Stopped/Disabled, and its full definition: the
+    editable input to update_trigger_definition."""
     client = _client(subscription_id)
     trigger = client.triggers.get(resource_group, factory_name, trigger_name)
     if trigger is None or trigger.properties is None:
@@ -35,6 +36,7 @@ def get_trigger(
         "name": trigger_name,
         "type": trigger.properties.type,
         "runtime_state": trigger.properties.runtime_state,
+        "definition": KIND.stored(_to_wire_dict(trigger)),
     }
 
 

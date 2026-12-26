@@ -8,6 +8,7 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 - **Tool search** (`--tool-search`, off by default) for clients that load every tool into the model's context: they see `find_tools`, `run_read_tool` and `run_write_tool` instead, and the server finds the right tool by keywords. Nothing extra to install.
 
 ### Fixed
+- `get_trigger` returns the trigger's full `definition`. It returned only the name, type and state, although `update_trigger_definition` asks for its output, so an assistant had to guess the schedule and pipelines it was replacing.
 - A factory is no longer reported as "not found" when Azure refused the search: the message says so and names the role that is probably missing. `list_factories` explains an empty list when the login sees no subscriptions.
 - A refused `create_*` (a bad definition or a masked secret) no longer leaves a `before-creation` checkpoint behind.
 - `update_*` on a resource that doesn't exist returns `<kind>_not_found` instead of an Azure error.
