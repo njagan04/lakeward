@@ -44,6 +44,9 @@ def _select_tools(read_only: bool, search: bool = False) -> None:
 
 _ANNOTATED_TOOLS = {t.name: t for t in schemas.TOOLS}
 
+# Tools that read or change a definition: their answer says if the factory is connected to Git.
+_DEFINITIONS = {n for n in _ANNOTATED_TOOLS if "definition" in n or n.startswith("create_") or n == "get_trigger"}
+
 
 def _read_only(allow_writes_flag: bool = False, read_only_flag: bool = False) -> bool:
     """Read-only unless writes are allowed by flag or env; a read-only flag or env always wins."""
@@ -119,7 +122,10 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
     loop = asyncio.get_running_loop()
     mutating = not _ANNOTATIONS[name].readOnlyHint
 
+    note = None  # a second text next to the result, so a definition stays usable as it is
+
     def invoke() -> dict:
+        nonlocal note
         # Only the arguments a tool declares are accepted, so nothing else (credentials, or
         # parameters a tool doesn't expose) can ever reach the code behind it.
         allowed = _ANNOTATED_TOOLS[name].inputSchema.get("properties", {})
@@ -127,7 +133,7 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
             return {"error": f"Unknown argument(s) for {name}: {', '.join(unknown)}"}
         # Here, not at the top of the file: see list_tools.
         from mcp_adf.tools import TOOL_REGISTRY
-        from mcp_adf.tools.factories import TargetError, resolve_target
+        from mcp_adf.tools.factories import TargetError, git_note, resolve_target
 
         fn = TOOL_REGISTRY[name]
         if name == "list_factories":
@@ -136,7 +142,10 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
             target = resolve_target(arguments)
         except TargetError as exc:
             return {"error": str(exc)}
-        return fn(**{**arguments, **target})
+        result = fn(**{**arguments, **target})
+        if name in _DEFINITIONS and "error" not in result:
+            note = git_note(**target)
+        return result
 
     caller = _caller()
     start = time.monotonic()
@@ -166,7 +175,7 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
         requires_confirmation=requires_confirmation,
     )
     return CallToolResult(
-        content=[TextContent(type="text", text=json.dumps(result))],
+        content=[TextContent(type="text", text=text) for text in (json.dumps(result), note) if text],
         isError=blocked or requires_confirmation,
     )
 

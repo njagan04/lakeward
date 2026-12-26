@@ -20,6 +20,9 @@ access. If the user hasn't named one (and no default is configured), call list_f
 and ask which factory they mean; then pass factory_name on every call. resource_group and
 subscription_id are optional: the server looks them up from the factory. Before any mutating
 call, state the target factory in your proposal so the human approves the right one.
+If a result says the factory is connected to Git, say so in the proposal, before the human
+approves: this server changes the live factory only, and the next publish from ADF Studio can
+overwrite it. Offer the changed definition so they can put the same change in the repository.
 
 1. BE ECONOMICAL WITH TOOL CALLS. Every call costs time, and every mutating call is a real
 change against a live factory, not a sandbox — call the minimum set needed to reach a

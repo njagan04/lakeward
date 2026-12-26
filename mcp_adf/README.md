@@ -90,6 +90,7 @@ Reads and writes stay separate, so allow `run_read_tool` and ask every time for 
 | Approval | Mutating tools carry MCP annotations (`readOnlyHint`, `destructiveHint`) and require a `reason`, which clients show when asking you to approve. |
 | Your identity only | Credentials come only from your Azure login, never from tool arguments. The assistant can reach exactly what your Azure RBAC allows, and names the target factory in every proposed change. |
 | Snapshots | Before any change, the current definition is stored in `ADF_MCP_HOME`. `back_*`, `forward_*` and `rollback_*` move through that history. |
+| Git-connected factories | Lakeward changes the live factory, not the repository, so ADF Studio's next publish can overwrite a change. When a factory is connected to Git, every definition it reads or changes comes with that warning, so the assistant can tell you before you approve. |
 | Audit log | One JSON line per tool call: tool, target, reason, outcome and timing. Definitions are recorded only as a fingerprint (the content is in the snapshot), errors only as type and code, and anything left is redacted, so secrets never reach the log. |
 | Read-only by default | Write tools are hidden and rejected until the server is started with `--allow-writes`. `--read-only` forces read-only in any case. |
 

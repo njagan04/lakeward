@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -51,9 +52,46 @@ def _factories_in(subscription_id: str) -> list[dict]:
             "resource_group": f.id.split("/")[4],
             "subscription_id": subscription_id,
             "location": f.location,
+            **({"git": git} if (git := _git(f)) else {}),
         }
         for f in client.factories.list()
     ]
+
+
+def _git(factory) -> str | None:
+    """`account/repository (branch main)` of a factory connected to Git, else None."""
+    if not (repo := factory.repo_configuration):
+        return None
+    path = (repo.account_name, getattr(repo, "project_name", None), repo.repository_name)
+    return f"{'/'.join(p for p in path if p)} (branch {repo.collaboration_branch})"
+
+
+_GIT_NOTES: dict[tuple, tuple[float, str | None]] = {}  # target -> (good until, note)
+_GIT_NOTE_SECONDS = 600
+
+
+def git_note(subscription_id: str, resource_group: str, factory_name: str) -> str | None:
+    """What to know before changing a definition in a factory connected to Git: this server
+    changes the live factory, and ADF Studio's next publish overwrites that from the
+    repository. Never raises: the call it is added to may already have changed something."""
+    key = (subscription_id, resource_group.lower(), factory_name.lower())
+    good_until, note = _GIT_NOTES.get(key, (0.0, None))
+    if time.monotonic() < good_until:
+        return note
+    try:
+        git = _git(_client(subscription_id).factories.get(resource_group, factory_name))
+    except Exception:
+        return (
+            f"Could not check whether {factory_name} is connected to Git. If it is, the next publish from ADF "
+            "Studio can overwrite changes made here. Ask the human."
+        )
+    note = git and (
+        f"{factory_name} is connected to Git: {git}. This server changes only the live factory, so the next publish "
+        "from ADF Studio can overwrite the change. Tell the human this when you propose a change, and that the same "
+        "change has to be made in the repository."
+    )
+    _GIT_NOTES[key] = (time.monotonic() + _GIT_NOTE_SECONDS, note)
+    return note
 
 
 def list_factories(subscription_id: str | None = None, **_) -> dict:

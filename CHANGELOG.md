@@ -5,6 +5,7 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 ## [Unreleased]
 
 ### Added
+- **Git-connected factories are pointed out.** A change made here goes to the live factory only, and the next publish from ADF Studio can overwrite it. The assistant now sees which repository and branch a factory is connected to whenever it reads or changes a definition, and is told to say so before you approve.
 - `rerun_pipeline` can repeat a failed run (`run_id`) with that run's own parameters, and continue from the failed activity (`from_failed_activity`). Before, every rerun started over with default parameters unless the assistant passed them. `get_pipeline_run_status` shows a run's parameters, and `list_activity_runs` marks the steps a resumed run did not repeat.
 - **Tool search** (`--tool-search`, off by default) for clients that load every tool into the model's context: they see `find_tools`, `run_read_tool` and `run_write_tool` instead, and the server finds the right tool by keywords. Nothing extra to install.
 - Each GitHub release has the package files and their signature, so you can check that a download was built by this repository ([how](https://github.com/njagan04/lakeward/blob/dev/SECURITY.md#checking-a-download)).

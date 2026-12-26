@@ -21,6 +21,7 @@ class FakeAzure:
         self.pipeline_runs: list[dict] = []
         self.activity_runs: dict[str, list[dict]] = {}  # by pipeline run id
         self.trigger_runs: list[dict] = []
+        self.factory: dict = {"name": "f1x", "id": _FACTORY, "location": "test", "properties": {}}
         self.actions: list[tuple[str, object]] = []  # every POST that changes something: (path, body)
         fake = self
 
@@ -60,7 +61,9 @@ class FakeAzure:
 
     def answer(self, method: str, path: str, body, headers, query: dict) -> tuple[int, dict | None]:
         if (method, path) == ("GET", _FACTORIES):
-            return 200, {"value": [{"name": "f1x", "id": _FACTORY, "location": "test"}]}
+            return 200, {"value": [self.factory]}
+        if (method, path) == ("GET", _FACTORY):
+            return 200, self.factory
         if not path.startswith(_FACTORY + "/"):
             return _error(404, "ResourceGroupNotFound")
         path = path.removeprefix(_FACTORY + "/")

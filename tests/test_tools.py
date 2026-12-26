@@ -220,6 +220,8 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.azure.close)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        factories._GIT_NOTES.clear()
+        self.addCleanup(factories._GIT_NOTES.clear)
         factories._FOUND.clear()
         self.addCleanup(factories._FOUND.clear)
         _shared._client.cache_clear()
@@ -320,6 +322,32 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
                     result = await self.call(session, tool, {**TARGET, **arguments, "reason": "why"})
                     self.assertPart({**expected, "reason": "why"}, result)
                     self.assertEqual(self.azure.actions, [request])
+
+    async def test_a_factory_connected_to_git_is_pointed_out(self):
+        self.fill()
+        repo = {"accountName": "contoso", "repositoryName": "adf", "collaborationBranch": "main", "rootFolder": "/"}
+        github = {"type": "FactoryGitHubConfiguration", **repo}
+        devops = {"type": "FactoryVSTSConfiguration", "projectName": "data", **repo}
+        read = ("get_pipeline_definition_raw", {**TARGET, "pipeline_name": "load"})
+        why = {"reason": "why", "change_summary": "what"}
+        write = ("update_pipeline_definition", {**TARGET, "pipeline_name": "load", "definition": PIPELINE, **why})
+        async with connect(server.server) as session:
+            for config, git in ((github, "contoso/adf (branch main)"), (devops, "contoso/data/adf (branch main)")):
+                factories._GIT_NOTES.clear()
+                self.azure.factory["properties"] = {"repoConfiguration": config}
+                for tool, arguments in (read, write):
+                    result, note = (await session.call_tool(tool, arguments)).content
+                    json.loads(result.text)  # the result itself stays plain
+                    self.assertIn(f"connected to Git: {git}", note.text)
+                listed = await self.call(session, "list_factories", {"subscription_id": SUBSCRIPTION})
+                self.assertEqual(listed["factories"][0]["git"], git)
+            self.assertEqual(len((await session.call_tool("list_pipelines", TARGET)).content), 1)
+
+            factories._GIT_NOTES.clear()
+            with mock.patch.object(factories, "_client", side_effect=RuntimeError):  # never fails the call
+                done = await session.call_tool(*write)
+            self.assertFalse(done.isError)
+            self.assertIn("Could not check", done.content[1].text)
 
     async def test_a_failed_run_is_repeated_with_its_own_parameters(self):
         self.fill()
