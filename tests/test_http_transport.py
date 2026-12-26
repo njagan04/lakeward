@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -103,6 +104,18 @@ class TokenTest(unittest.TestCase):
         self.assertEqual(created, self.state / "http-token")
         self.assertIsNone(created_again)
         self.assertGreaterEqual(len(first), 32)
+
+    def test_only_the_current_user_can_open_the_token_file(self):
+        _, path = http_transport.load_or_create_token(self.state)
+        if os.name != "nt":
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            return
+        system32 = Path(os.environ["SystemRoot"]) / "System32"
+        me = subprocess.run([system32 / "whoami.exe"], capture_output=True, text=True, check=True).stdout.strip()
+        acl = subprocess.run([system32 / "icacls.exe", path], capture_output=True, text=True, check=True).stdout
+        # One entry per line after the path, then a blank line and a summary.
+        entries = [e.strip().lower() for e in acl.replace(str(path), "", 1).split("\n\n")[0].splitlines()]
+        self.assertEqual(entries, [f"{me}:(F)".lower()])
 
     def test_token_from_environment(self):
         os.environ[http_transport.TOKEN_ENV] = TOKEN
