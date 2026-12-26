@@ -109,8 +109,10 @@ class FakeAzure:
                 m[2]
             ]
             return 200, None
-        if m := re.fullmatch("integrationRuntimes/([^/]+)/start", path):
-            return 200, {"name": m[1], "properties": {"type": "Managed", "state": "Started"}}
+        if m := re.fullmatch("integrationRuntimes/([^/]+)/(start|stop)", path):
+            state = {"start": "Starting", "stop": "Stopping"}[m[2]]
+            self.resources["integrationRuntimes", m[1]]["properties"]["state"] = state
+            return 202, None
         if re.fullmatch("pipelineruns/[^/]+/cancel|triggers/[^/]+/triggerRuns/[^/]+/(rerun|cancel)", path):
             return 200, None
         return _error(404, "UnknownPath")

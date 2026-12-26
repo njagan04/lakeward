@@ -1,6 +1,6 @@
 # Azure Data Factory MCP server
 
-Server `lakeward-adf` · 47 tools · [back to overview](../README.md)
+Server `lakeward-adf` · 49 tools · [back to overview](../README.md)
 
 Gives an MCP client operational access to every Azure Data Factory your Azure login can reach. No configuration needed: the assistant finds your factories with `list_factories` and picks one per call. Point it at a failing pipeline and the assistant finds the root cause from run history, activity errors and the real pipeline, dataset, linked service and data flow definitions, proposes a fix, applies it after you approve, verifies the result, and rolls back if the fix did not work.
 
@@ -48,7 +48,7 @@ Claude Code:
 claude mcp add adf -- uvx --from lakeward lakeward-adf
 ```
 
-Then ask, for example, "List my data factories" or "Why did `daily_sales_load` fail in `my-factory`?". The server starts read-only (25 tools that only read); add `--allow-writes` to the args to also expose the tools that change the factory. From a local clone, use `"command": "uv", "args": ["run", "--directory", "/path/to/lakeward", "lakeward-adf"]`.
+Then ask, for example, "List my data factories" or "Why did `daily_sales_load` fail in `my-factory`?". The server starts read-only (26 tools that only read); add `--allow-writes` to the args to also expose the tools that change the factory. From a local clone, use `"command": "uv", "args": ["run", "--directory", "/path/to/lakeward", "lakeward-adf"]`.
 
 ## Configuration
 
@@ -73,7 +73,7 @@ The old `ADF_TENANT_ID`, `ADF_CLIENT_ID`, `ADF_CLIENT_SECRET` and `ADF_SUBSCRIPT
 
 ### Tool search
 
-With writes on, the server lists 47 tools, and some clients load all of them into the model's context. Many clients search tools themselves (Claude Code does by default): leave this off for them. For the others, `--tool-search` makes the server do it. The model then sees three tools:
+With writes on, the server lists 49 tools, and some clients load all of them into the model's context. Many clients search tools themselves (Claude Code does by default): leave this off for them. For the others, `--tool-search` makes the server do it. The model then sees three tools:
 
 | Tool | What it does |
 |---|---|
@@ -122,7 +122,7 @@ Grant the identity the server runs as the smallest role that covers what you use
 | `rerun_pipeline` · `cancel_pipeline_run` | `pipelines/createrun/action`, `pipelineruns/read` · `pipelineruns/cancel/action` |
 | `start_trigger`, `stop_trigger` | `triggers/start/action`, `triggers/stop/action` |
 | `rerun_trigger_run`, `cancel_trigger_run` | `triggers/triggerruns/rerun/action`, `triggers/triggerruns/cancel/action` |
-| `start_integration_runtime` | `integrationruntimes/start/action` |
+| `start_integration_runtime`, `stop_integration_runtime` | `integrationruntimes/start/action`, `integrationruntimes/stop/action`, `integrationruntimes/getstatus/read` |
 | `list_snapshots` | none (local files only) |
 
 `<kind>` is `pipelines`, `triggers`, `datasets`, `linkedServices`, `dataflows` or `globalParameters`.
@@ -155,7 +155,7 @@ Create it with `az role definition create --role-definition @lakeward-adf-reader
 
 ## Tool reference
 
-47 tools by resource type. **Read-only** tools cannot change anything. **Mutating** tools require a `reason` and trigger an approval prompt.
+49 tools by resource type. **Read-only** tools cannot change anything. **Mutating** tools require a `reason` and trigger an approval prompt.
 
 <details open>
 <summary><strong>Discovery</strong> (1 tool)</summary>
@@ -276,12 +276,14 @@ Undo and redo for every resource type. Each takes a `resource_type` (`pipeline`,
 </details>
 
 <details>
-<summary><strong>Integration runtimes</strong> (2 tools)</summary>
+<summary><strong>Integration runtimes</strong> (4 tools)</summary>
 
 | Tool | Type | What it's for |
 |---|---|---|
-| `get_integration_runtime_status` | read-only | An IR's state — works for Azure, self-hosted, and Azure-SSIS types. Check before `start_integration_runtime`. |
+| `list_integration_runtimes` | read-only | Every integration runtime defined in the factory, with its type. |
+| `get_integration_runtime_status` | read-only | An IR's state — works for Azure, self-hosted, and Azure-SSIS types. For a self-hosted one also its machines: online or offline, version, last connection. |
 | `start_integration_runtime` | mutating | Start a stopped **Azure-SSIS (managed)** IR. Does not work on self-hosted IRs — no remote-start API exists; that's human-only. |
+| `stop_integration_runtime` | mutating | Stop a running **Azure-SSIS** IR, which costs money while it runs. Cuts off packages running on it. |
 
 </details>
 

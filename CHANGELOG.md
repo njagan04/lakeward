@@ -8,6 +8,7 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 - **Git-connected factories are pointed out.** A change made here goes to the live factory only, and the next publish from ADF Studio can overwrite it. The assistant now sees which repository and branch a factory is connected to whenever it reads or changes a definition, and is told to say so before you approve.
 - `rerun_pipeline` can repeat a failed run (`run_id`) with that run's own parameters, and continue from the failed activity (`from_failed_activity`). Before, every rerun started over with default parameters unless the assistant passed them. `get_pipeline_run_status` shows a run's parameters, and `list_activity_runs` marks the steps a resumed run did not repeat.
 - The tools that list pipeline, activity and trigger runs take a `status`, filtered by Azure.
+- `list_integration_runtimes` and `stop_integration_runtime` (Azure-SSIS). `get_integration_runtime_status` shows a self-hosted runtime's machines, with their state, version and last connection.
 - **Tool search** (`--tool-search`, off by default) for clients that load every tool into the model's context: they see `find_tools`, `run_read_tool` and `run_write_tool` instead, and the server finds the right tool by keywords. Nothing extra to install.
 - Each GitHub release has the package files and their signature, so you can check that a download was built by this repository ([how](https://github.com/njagan04/lakeward/blob/dev/SECURITY.md#checking-a-download)).
 
@@ -19,6 +20,7 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 - Needs `mcp` 1.30 or later, which limits HTTP sessions and ends idle ones.
 
 ### Fixed
+- `start_integration_runtime` returns at once instead of waiting until the runtime is up, which can take longer than a client waits for an answer.
 - `get_activity_run_io` no longer comes back marked as failed: the server took the activity's own `error` for the tool's.
 - `get_trigger` returns the trigger's full `definition`. It returned only the name, type and state, although `update_trigger_definition` asks for its output, so an assistant had to guess the schedule and pipelines it was replacing.
 - A factory is no longer reported as "not found" when Azure refused the search: the message says so and names the role that is probably missing. `list_factories` explains an empty list when the login sees no subscriptions.
@@ -27,7 +29,7 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 
 ### Changed
 - The tools that list runs return the newest 100 by default and say when there are more (`limit`, up to 1,000). A busy factory's day could fill a model's whole context.
-- **Breaking:** the history tools are one each instead of one per resource type: `back_definition`, `forward_definition`, `rollback_definition` and `list_snapshots` take a `resource_type` and a `name`. They replace 24 tools such as `back_pipeline_definition` (67 tools become 47), so clients load less. Update any approval rules that name the old tools.
+- **Breaking:** the history tools are one each instead of one per resource type: `back_definition`, `forward_definition`, `rollback_definition` and `list_snapshots` take a `resource_type` and a `name`. They replace 24 tools such as `back_pipeline_definition` (24 tools become 4), so clients load less. Update any approval rules that name the old tools.
 - `rollback_*` moves to the named checkpoint the way `back_*` and `forward_*` do, and returns `moved_to`, instead of adding a copy of it to the history.
 - One shared engine runs the history tools (create, update, snapshots, rollback, back, forward) of every resource kind (about 1,300 fewer lines).
 

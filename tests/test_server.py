@@ -81,7 +81,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(run.stdout.split("\n")[:2], ["[]", "True"])
 
     def test_starts_with_no_configuration(self):
-        self.assertEqual(len(_load_server()._TOOLS), 47)
+        self.assertEqual(len(_load_server()._TOOLS), 49)
 
     def test_read_only_by_default(self):
         tools = _load_server(allow_writes=False)._TOOLS
@@ -109,7 +109,7 @@ class ServerTest(unittest.TestCase):
             mock.patch.object(server.asyncio, "run"),
         ):
             server.main()
-        self.assertEqual(len(server._TOOLS), 47)
+        self.assertEqual(len(server._TOOLS), 49)
 
     def test_write_tool_blocked_by_read_only_says_to_remove_it(self):
         server = _load_server(read_only=True)

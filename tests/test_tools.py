@@ -104,7 +104,22 @@ READS = {
     "get_global_parameter_definition_raw": ({"global_parameter_name": "env"}, {"type": "String", "value": "dev"}),
     "get_integration_runtime_status": (
         {"integration_runtime_name": "ssis"},
-        {"name": "ssis", "type": "Managed", "state": "Stopped"},
+        {
+            "name": "ssis",
+            "type": "Managed",
+            "state": "Stopped",
+            "errors": [{"time": SHOWN_START, "code": "E1", "message": "no quota"}],
+        },
+    ),
+    "list_integration_runtimes": (
+        {},
+        {
+            "integration_runtimes": [
+                {"name": "ssis", "type": "Azure-SSIS", "description": None},
+                {"name": "onprem", "type": "SelfHosted", "description": "office"},
+                {"name": "auto", "type": "Azure", "description": None},
+            ]
+        },
     ),
     "get_pipeline_run_status": (
         {"run_id": "run-1"},
@@ -206,8 +221,13 @@ RUNS = {
     ),
     "start_integration_runtime": (
         {"integration_runtime_name": "ssis"},
-        {"state": "Started"},
+        {"requested": "start", "state": "Starting"},
         ("integrationRuntimes/ssis/start", None),
+    ),
+    "stop_integration_runtime": (
+        {"integration_runtime_name": "ssis"},
+        {"requested": "stop", "state": "Stopping"},
+        ("integrationRuntimes/ssis/stop", None),
     ),
 }
 
@@ -255,7 +275,15 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         put("datasets", "sales", copy.deepcopy(DATASET))
         put("dataflows", "clean", copy.deepcopy(DATA_FLOW))
         put("globalParameters", "default", {"env": {"type": "String", "value": "dev"}})
-        put("integrationRuntimes", "ssis", {"type": "Managed", "state": "Stopped"})
+        # The definition and the status in one: Azure keeps them apart, but the fields don't clash.
+        problem = {"time": START, "code": "E1", "message": "no quota"}
+        ssis = {"ssisProperties": {"edition": "Standard"}, "otherErrors": [problem]}
+        put("integrationRuntimes", "ssis", {"type": "Managed", "state": "Stopped", "typeProperties": ssis})
+        node = {"nodeName": "n1", "machineName": "vm1", "status": "Offline", "version": "5.1", "lastConnectTime": START}
+        onprem = {"version": "5.1", "latestVersion": "5.9", "autoUpdate": "Off", "nodes": [node]}
+        shared = {"type": "SelfHosted", "state": "Offline", "description": "office"}
+        put("integrationRuntimes", "onprem", {**shared, "typeProperties": onprem})
+        put("integrationRuntimes", "auto", {"type": "Managed", "state": "Online"})
         run = {
             "runId": "run-1",
             "pipelineName": "load",
@@ -347,6 +375,15 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual((len(result[key]), "more" in result), (count, cut), extra)
                     for bad in ({"status": "failed"}, {"limit": 0}, {"limit": 5000}):
                         self.assertTrue((await session.call_tool(tool, {**TARGET, **arguments, **bad})).isError, bad)
+
+    async def test_a_self_hosted_runtime_shows_its_machines(self):
+        self.fill()
+        async with connect(server.server) as session:
+            arguments = {**TARGET, "integration_runtime_name": "onprem"}
+            status = await self.call(session, "get_integration_runtime_status", arguments)
+        self.assertPart({"state": "Offline", "version": "5.1", "latest_version": "5.9", "auto_update": "Off"}, status)
+        self.assertPart({"name": "n1", "machine": "vm1", "status": "Offline"}, status["nodes"][0])
+        self.assertEqual(status["nodes"][0]["last_connected"], SHOWN_START)
 
     async def test_a_factory_connected_to_git_is_pointed_out(self):
         self.fill()

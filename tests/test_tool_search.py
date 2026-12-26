@@ -24,6 +24,8 @@ QUESTIONS = {
     "turn the trigger back on": "start_trigger",
     "which factories can I access": "list_factories",
     "is the self-hosted integration runtime online": "get_integration_runtime_status",
+    "which integration runtimes are there": "list_integration_runtimes",
+    "shut down the ssis runtime to save money": "stop_integration_runtime",
     "restore the linked service to a named version": "rollback_definition",
     "make a new dataset": "create_dataset",
     "list saved versions of a data flow": "list_snapshots",

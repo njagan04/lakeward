@@ -93,6 +93,7 @@ async def read_only(s: Smoke, factory: str | None) -> None:
     await s.call("list_linked_services", show=count("linked_services"))
     await s.call("list_triggers", show=count("triggers"))
     await s.call("list_global_parameters", show=count("global_parameters"))
+    await s.call("list_integration_runtimes", show=count("integration_runtimes"))
     if names := pipelines.get("pipelines"):
         await s.call(
             "get_pipeline_definition_raw",

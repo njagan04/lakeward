@@ -56,7 +56,7 @@ Read-only by default. Every write needs a stated reason and your approval in you
 
 | Platform | Status |
 |---|---|
-| Azure Data Factory | **Available**, 47 tools |
+| Azure Data Factory | **Available**, 49 tools |
 | Databricks | Next |
 | Microsoft Fabric, Azure Synapse, dbt | Planned |
 
@@ -106,7 +106,7 @@ Where the config goes:
 | Cline / Roo Code | MCP Servers panel, then Configure |
 | VS Code (Copilot) | `.vscode/mcp.json`, under `"servers"` instead of `"mcpServers"` |
 
-The [ADF README](mcp_adf/README.md) lists all 47 tools and the optional settings.
+The [ADF README](mcp_adf/README.md) lists all 49 tools and the optional settings.
 
 ## What happens when it changes something
 
