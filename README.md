@@ -1,12 +1,66 @@
-# Lakeward
-
 <!-- mcp-name: io.github.njagan04/lakeward-adf -->
 
-[![CI](https://github.com/njagan04/lakeward/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/njagan04/lakeward/actions/workflows/ci.yml) [![PyPI](https://img.shields.io/pypi/v/lakeward)](https://pypi.org/project/lakeward/) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+<div align="center">
 
-MCP servers for data platforms. Point your AI assistant at a failed pipeline and it can find out why, propose a fix, and apply it once you approve. Every change is snapshotted first, so any of them can be undone.
+# Lakeward
 
-Azure Data Factory works today. Databricks is next, then Fabric, Synapse and dbt.
+**Ctrl+Z for your data pipelines.**
+
+Open-source MCP servers that let any AI agent diagnose, fix and build on your data platform,<br>
+with a snapshot before every change and your approval on every write.
+
+[![CI](https://github.com/njagan04/lakeward/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/njagan04/lakeward/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/lakeward?color=8B5CF6)](https://pypi.org/project/lakeward/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-8B5CF6)](https://www.python.org/)
+[![MCP](https://img.shields.io/badge/MCP-server-8B5CF6)](https://modelcontextprotocol.io/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-D7FF3A)](LICENSE)
+
+<img src=".github/assets/lakeward-intro.webp" alt="Lakeward in 29 seconds: an outside edit breaks prod, the agent finds the real error, you approve the fix, and every change can be undone" width="860">
+
+[Install](#install) · [What it does](#what-it-does) · [How changes stay safe](#what-happens-when-it-changes-something) · [Tools](mcp_adf/README.md) · [Contributing](CONTRIBUTING.md)
+
+</div>
+
+## What it does
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**🔌 Works with any MCP agent**<br>
+Claude, GitHub Copilot, Cursor, Windsurf, Cline, your own agent or a local LLM. Runs locally over stdio, or self-hosted over HTTP for a team.
+
+</td>
+<td width="50%" valign="top">
+
+**🔎 Straight into your data platform**<br>
+Uses the login you already have, no keys or config. Reads run history, real errors and live definitions, follows nested pipelines to the step that actually failed, and builds, fixes and reruns pipelines.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**⏪ Undo with fingerprinted snapshots**<br>
+The current definition is saved before every change, under its SHA-256 fingerprint, and checked again before any restore. Step `back`, `forward`, or `rollback` to a named state. Edits made outside Lakeward are kept too.
+
+</td>
+<td valign="top">
+
+**✅ Nothing changes without you**<br>
+Read-only by default. Every write needs a stated reason and your approval in your client, and every call lands in an audit log that never stores secrets.
+
+</td>
+</tr>
+</table>
+
+| Platform | Status |
+|---|---|
+| Azure Data Factory | **Available**, 67 tools |
+| Databricks | Next |
+| Microsoft Fabric, Azure Synapse, dbt | Planned |
+
+## See it in a conversation
 
 ```text
 You:        Why did nightly_load fail last night?
@@ -32,7 +86,7 @@ You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and an Az
 }
 ```
 
-That's it: no keys, no config file. It uses whatever your Azure login can already reach.
+That's it: no keys, no config file. It uses whatever your Azure login can already reach. Prefer pip? `pip install lakeward`, then use `lakeward` as the command with `adf` as its argument.
 
 It starts **read-only**. To let the assistant make changes, add `"--allow-writes"` to the args. You still approve each change, and each one needs a reason, which goes in the audit log.
 
