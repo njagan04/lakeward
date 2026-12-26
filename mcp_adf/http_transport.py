@@ -46,40 +46,79 @@ def load_or_create_token(state_dir: Path) -> tuple[str, Path | None]:
         return token, None
     state_dir.mkdir(parents=True, exist_ok=True)
     token = secrets.token_urlsafe(32)
-    # Create the token inside a fresh private folder, so the file is owner-only from the moment
-    # it exists (it inherits the folder's permissions), then move it into place in one step.
-    private = state_dir / f".http-token-{secrets.token_hex(4)}"
-    private.mkdir(mode=0o700)
-    try:
-        if not _owner_only(private):
-            sys.exit(f"lakeward-adf: couldn't restrict {path} to the current user. Set {TOKEN_ENV} instead.")
-        tmp = private / "http-token"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(token)
-        # Make the file's own permissions explicit too: a moved file that only inherits them
-        # would take on the destination folder's instead.
-        if not _owner_only(tmp):
-            sys.exit(f"lakeward-adf: couldn't restrict {path} to the current user. Set {TOKEN_ENV} instead.")
-        os.replace(tmp, path)
-    finally:
-        for leftover in private.glob("*"):
-            leftover.unlink()
-        private.rmdir()
+    with _private_file(path, token) as private:
+        os.replace(private, path)  # into place in one step, permissions included
     return token, path
 
 
+@contextlib.contextmanager
+def _private_file(path: Path, content: str):
+    """
+    A new file next to `path` that only the current user can open. It is made inside a fresh
+    private folder, so it is owner-only from the moment it exists, and is gone afterwards
+    unless the caller moved it.
+    """
+    refuse = f"lakeward-adf: couldn't restrict {path} to the current user. Set {TOKEN_ENV} instead."
+    folder = path.parent / f".http-token-{secrets.token_hex(4)}"
+    folder.mkdir(mode=0o700)
+    try:
+        if not _owner_only(folder):
+            sys.exit(refuse)
+        private = folder / path.name
+        fd = os.open(private, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+        # Make the file's own permissions explicit too: a moved file that only inherits them
+        # would take on the destination folder's instead.
+        if not _owner_only(private):
+            sys.exit(refuse)
+        yield private
+    finally:
+        for leftover in folder.glob("*"):
+            leftover.unlink()
+        folder.rmdir()
+
+
 def _check_private(path: Path) -> None:
-    """A token file others can read, or that someone else put there, protects nothing. POSIX
-    only: on Windows the file sits in the user's own profile unless ADF_MCP_HOME moves it."""
+    """A token file others can open, or that someone else put there, protects nothing."""
     if os.name == "nt":
-        return
-    info = path.stat()
-    if info.st_uid != os.getuid() or info.st_mode & 0o077:
+        # Compared with a file made the way this server makes its own, so no account names or
+        # SIDs have to be interpreted. Administrators own what an elevated process creates.
+        with _private_file(path, "") as mine:
+            (owner, access), (my_owner, my_access) = _windows_security(path), _windows_security(mine)
+        private = access == my_access and owner in (my_owner, "O:BA", "O:SY")
+    else:
+        info = path.stat()
+        private = info.st_uid == os.getuid() and not info.st_mode & 0o077
+    if not private:
         sys.exit(
             f"lakeward-adf: {path} belongs to, or can be opened by, another user. Delete it to get "
             f"a new private token, or set {TOKEN_ENV}."
         )
+
+
+def _windows_security(path: Path) -> tuple[str, str]:
+    """(owner, access list) of a file, in Windows' own text form (SDDL)."""
+    import ctypes
+
+    advapi32, kernel32 = ctypes.WinDLL("advapi32"), ctypes.WinDLL("kernel32")
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    descriptor, text = ctypes.c_void_p(), ctypes.c_wchar_p()
+    is_file, owner_and_access = 1, 1 | 4
+    if error := advapi32.GetNamedSecurityInfoW(
+        str(path), is_file, owner_and_access, None, None, None, None, ctypes.byref(descriptor)
+    ):
+        raise ctypes.WinError(error)
+    try:
+        if not advapi32.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            descriptor, 1, owner_and_access, ctypes.byref(text), None
+        ):
+            raise OSError(f"Can't read the permissions of {path}")
+        owner, _, access = text.value.partition("D:")
+        return owner, access
+    finally:
+        kernel32.LocalFree(ctypes.cast(text, ctypes.c_void_p))
+        kernel32.LocalFree(descriptor)
 
 
 def _check_token(token: str, source: str) -> None:

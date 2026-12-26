@@ -120,22 +120,42 @@ class TokenTest(unittest.TestCase):
         entries = [e.strip().lower() for e in acl.replace(str(path), "", 1).split("\n\n")[0].splitlines()]
         self.assertEqual(entries, [f"{me}:(F)".lower()])
 
-    @unittest.skipIf(os.name == "nt", "POSIX permissions")
+    def refused(self, why="another user"):
+        with self.assertRaisesRegex(SystemExit, why):
+            http_transport.load_or_create_token(self.state)
+        self.assertEqual([p.name for p in self.state.iterdir()], ["http-token"])  # nothing left behind
+
     def test_a_token_file_others_can_read_is_refused(self):
         _, path = http_transport.load_or_create_token(self.state)
-        path.chmod(0o640)
-        with self.assertRaisesRegex(SystemExit, "another user"):
-            http_transport.load_or_create_token(self.state)
+        if os.name == "nt":
+            icacls = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
+            everyone = "*S-1-1-0:R"
+            subprocess.run([icacls, path, "/grant", everyone], capture_output=True, check=True)
+        else:
+            path.chmod(0o640)
+        self.refused()
+
+    def test_a_token_file_someone_else_put_there_is_refused(self):
+        _, path = http_transport.load_or_create_token(self.state)
+        if os.name == "nt":
+            real = http_transport._windows_security
+            planted = lambda p: ("O:S-1-5-21-1", real(p)[1]) if p == path else real(p)  # noqa: E731
+            patch = mock.patch.object(http_transport, "_windows_security", planted)
+        else:
+            patch = mock.patch.object(os, "getuid", return_value=os.getuid() + 1)
+        with patch:
+            self.refused()
 
     def test_token_from_environment(self):
         os.environ[http_transport.TOKEN_ENV] = TOKEN
         self.assertEqual(http_transport.load_or_create_token(self.state), (TOKEN, None))
 
     def test_empty_or_short_token_file_refuses_to_start(self):
+        _, path = http_transport.load_or_create_token(self.state)
         for content in ("", "   ", "short"):
-            (self.state / "http-token").write_text(content, encoding="utf-8")
-            with self.assertRaises(SystemExit, msg=repr(content)):
-                http_transport.load_or_create_token(self.state)
+            path.write_text(content, encoding="utf-8")  # keeps the file's permissions
+            with self.subTest(content):
+                self.refused(why="at least 32 characters")
 
     def test_auth_never_accepts_an_empty_token(self):
         with self.assertRaises(ValueError):

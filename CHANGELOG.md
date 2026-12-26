@@ -10,7 +10,7 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 ### Security
 - Changes to the same resource now wait for each other. Made at the same time (several HTTP callers, or parallel tool calls), they could leave the history pointing at the wrong version, so an undo restored the wrong one.
 - HTTP mode logs refused requests with the caller's address, and the audit log records write attempts on a read-only server.
-- HTTP mode refuses to start with a token file that other users can read or own (Linux, macOS).
+- HTTP mode refuses to start with a token file that other users can open or own.
 - Needs `mcp` 1.30 or later, which limits HTTP sessions and ends idle ones.
 
 ### Fixed

@@ -26,7 +26,7 @@ A self-hosted server is one identity serving many callers. **Anyone with the tok
 | Threat | Defence |
 | --- | --- |
 | A caller without the token | Every request needs it, on every path (constant-time check, 32+ characters, fails closed); refused attempts are logged with their address, never with what they sent |
-| Reading the token from disk | The file is created readable only by the server's user; on Linux and macOS the server refuses to start if others can read it or someone else owns it |
+| Reading the token from disk | The file is created readable only by the server's user; the server refuses to start if others can open it or someone else put it there |
 | Reading the token off the network | Localhost only, unless you state that a TLS proxy is in front (`--behind-tls-proxy`) |
 | A web page in the user's browser (DNS rebinding, cross-site requests) | `Host` and `Origin` allow-list, no CORS headers, and the token |
 | Callers changing the same resource at once | Changes to one resource wait for each other, so each one stays in the history and can be undone |
