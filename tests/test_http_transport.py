@@ -38,8 +38,11 @@ class AuthTest(unittest.TestCase):
 
     def test_wrong_token_is_rejected(self):
         with client() as c:
-            r = c.post("/mcp", json=INIT, headers={**HEADERS, "Authorization": "Bearer " + "x" * 40})
+            with self.assertLogs(http_transport.logger, "WARNING") as logged:
+                r = c.post("/mcp", json=INIT, headers={**HEADERS, "Authorization": "Bearer " + "x" * 40})
             self.assertEqual(r.status_code, 401)
+            self.assertIn("testclient", logged.output[0])  # who tried
+            self.assertNotIn("xxx", logged.output[0])  # never what they sent
 
     def test_right_token_opens_an_mcp_session(self):
         with client() as c:
@@ -116,6 +119,13 @@ class TokenTest(unittest.TestCase):
         # One entry per line after the path, then a blank line and a summary.
         entries = [e.strip().lower() for e in acl.replace(str(path), "", 1).split("\n\n")[0].splitlines()]
         self.assertEqual(entries, [f"{me}:(F)".lower()])
+
+    @unittest.skipIf(os.name == "nt", "POSIX permissions")
+    def test_a_token_file_others_can_read_is_refused(self):
+        _, path = http_transport.load_or_create_token(self.state)
+        path.chmod(0o640)
+        with self.assertRaisesRegex(SystemExit, "another user"):
+            http_transport.load_or_create_token(self.state)
 
     def test_token_from_environment(self):
         os.environ[http_transport.TOKEN_ENV] = TOKEN

@@ -3,6 +3,9 @@ The history tools every resource kind shares: create, update, list snapshots, ro
 back, forward. One engine; each kind is a `Kind` naming its SDK model and tool argument.
 """
 
+import functools
+import threading
+
 from mcp_adf.tools._checkpoints import _ensure_baseline, _list_snapshots, _navigate, _push_snapshot, _snapshot_dir
 from mcp_adf.tools._shared import _client, _live, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict
 
@@ -55,6 +58,25 @@ class Kind:
         return None
 
 
+# ponytail: one lock per resource, inside this process. Two servers sharing a state folder can
+# still interleave; that needs a lock file.
+_LOCKS: dict[tuple[str, str, str], threading.Lock] = {}
+
+
+def _one_at_a_time(change):
+    """Changes to the same resource wait for each other. Each one reads Azure, writes Azure and
+    then records history: interleaved, history would name the wrong version as the live one."""
+
+    @functools.wraps(change)
+    def locked(kind: Kind, name: str, factory_name: str, **args) -> dict:
+        key = (kind.key, factory_name.lower(), name.lower())  # ADF names ignore case
+        with _LOCKS.setdefault(key, threading.Lock()):
+            return change(kind, name, factory_name, **args)
+
+    return locked
+
+
+@_one_at_a_time
 def create(
     kind: Kind,
     name: str,
@@ -102,6 +124,7 @@ def create(
     }
 
 
+@_one_at_a_time
 def update(
     kind: Kind,
     name: str,
@@ -144,6 +167,7 @@ def snapshots(kind: Kind, name: str, factory_name: str, subscription_id: str, re
     return {kind.arg: name, "states": _list_snapshots(kind.key, factory_name, name)}
 
 
+@_one_at_a_time
 def move(
     kind: Kind,
     name: str,

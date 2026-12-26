@@ -106,6 +106,15 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
             else "writes are off by default: the human must restart the server with --allow-writes "
             "(or ADF_MCP_ALLOW_WRITES=1)"
         )
+        _log_call_best_effort(
+            name,
+            arguments,
+            mutating=True,
+            client=_caller(),
+            duration_ms=0,
+            result={"error": "writes_off"},
+            blocked=True,
+        )
         raise ValueError(f"{name} changes the factory, and write tools are off: {how}.")
     loop = asyncio.get_running_loop()
     mutating = not _ANNOTATIONS[name].readOnlyHint

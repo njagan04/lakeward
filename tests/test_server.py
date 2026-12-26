@@ -118,8 +118,12 @@ class ServerTest(unittest.TestCase):
 
     def test_write_tool_when_writes_are_off_says_how_to_enable(self):
         server = _load_server(allow_writes=False)
-        with self.assertRaisesRegex(ValueError, "--allow-writes"):
+        with (
+            mock.patch.object(server.audit, "log_call") as log,
+            self.assertRaisesRegex(ValueError, "--allow-writes"),
+        ):
             asyncio.run(server.call_tool("rerun_pipeline", {"factory_name": "f1"}))
+        self.assertEqual((log.call_args.args[0], log.call_args.kwargs["blocked"]), ("rerun_pipeline", True))
 
     def test_every_resource_tool_accepts_a_target(self):
         from mcp_adf import schemas

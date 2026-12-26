@@ -10,6 +10,7 @@ so a web page can't reach a local server through the browser (DNS rebinding).
 import contextlib
 import hmac
 import ipaddress
+import logging
 import os
 import secrets
 import sys
@@ -21,6 +22,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Route
+
+logger = logging.getLogger(__name__)
 
 TOKEN_ENV = "ADF_MCP_HTTP_TOKEN"
 _MIN_TOKEN_LENGTH = 32
@@ -37,6 +40,7 @@ def load_or_create_token(state_dir: Path) -> tuple[str, Path | None]:
         return token, None
     path = state_dir / "http-token"
     if path.exists():
+        _check_private(path)
         token = path.read_text(encoding="utf-8").strip()
         _check_token(token, str(path))
         return token, None
@@ -63,6 +67,19 @@ def load_or_create_token(state_dir: Path) -> tuple[str, Path | None]:
             leftover.unlink()
         private.rmdir()
     return token, path
+
+
+def _check_private(path: Path) -> None:
+    """A token file others can read, or that someone else put there, protects nothing. POSIX
+    only: on Windows the file sits in the user's own profile unless ADF_MCP_HOME moves it."""
+    if os.name == "nt":
+        return
+    info = path.stat()
+    if info.st_uid != os.getuid() or info.st_mode & 0o077:
+        sys.exit(
+            f"lakeward-adf: {path} belongs to, or can be opened by, another user. Delete it to get "
+            f"a new private token, or set {TOKEN_ENV}."
+        )
 
 
 def _check_token(token: str, source: str) -> None:
@@ -108,6 +125,7 @@ class BearerAuth:
             header = dict(scope["headers"]).get(b"authorization", b"")
             given = header[7:] if header[:7].lower() == b"bearer " else b""
             if not given or not hmac.compare_digest(given, self._token):
+                logger.warning("Refused a request without a valid token from %s", (scope.get("client") or ["?"])[0])
                 response = JSONResponse(
                     {"error": "unauthorized"}, status_code=401, headers={"WWW-Authenticate": "Bearer"}
                 )

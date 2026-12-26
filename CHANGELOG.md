@@ -7,6 +7,12 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 ### Added
 - **Tool search** (`--tool-search`, off by default) for clients that load every tool into the model's context: they see `find_tools`, `run_read_tool` and `run_write_tool` instead, and the server finds the right tool by keywords. Nothing extra to install.
 
+### Security
+- Changes to the same resource now wait for each other. Made at the same time (several HTTP callers, or parallel tool calls), they could leave the history pointing at the wrong version, so an undo restored the wrong one.
+- HTTP mode logs refused requests with the caller's address, and the audit log records write attempts on a read-only server.
+- HTTP mode refuses to start with a token file that other users can read or own (Linux, macOS).
+- Needs `mcp` 1.30 or later, which limits HTTP sessions and ends idle ones.
+
 ### Fixed
 - `get_trigger` returns the trigger's full `definition`. It returned only the name, type and state, although `update_trigger_definition` asks for its output, so an assistant had to guess the schedule and pipelines it was replacing.
 - A factory is no longer reported as "not found" when Azure refused the search: the message says so and names the role that is probably missing. `list_factories` explains an empty list when the login sees no subscriptions.

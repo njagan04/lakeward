@@ -1,7 +1,9 @@
 """The shared history tools: a refused create leaves no history; rollback moves to a named state."""
 
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -75,6 +77,35 @@ class VersionedTest(unittest.TestCase):
         )
         self.assertEqual(done["moved_to"], "before-creation")
         self.ops.delete.assert_called_once_with("rg", "f1", "d1")
+
+    def test_changes_at_the_same_time_keep_the_history_right(self):
+        live, kind = {"v": 0}, history._KINDS["dataset"]
+
+        def read(*_):
+            time.sleep(0.002)
+            return dict(live)
+
+        def write(*args):
+            time.sleep(0.002)
+            live.update(args[-1])
+            return None, mock.Mock(etag="e", definition=args[-1])
+
+        def change(i):
+            datasets.update_dataset_definition(
+                dataset_name="d1", definition={"v": i}, reason="r", change_summary=f"c{i}", **TARGET
+            )
+
+        with (
+            mock.patch.object(kind, "read", read),
+            mock.patch.object(kind, "write", write),
+            mock.patch.object(kind, "written", lambda resource, name: resource.definition),
+            ThreadPoolExecutor(6) as pool,
+        ):
+            list(pool.map(change, range(1, 7)))
+        entries = cp._list_snapshots("dataset", "f1", "d1")
+        self.assertEqual([e["sequence"] for e in entries], list(range(1, 8)))  # the initial state and six changes
+        self.assertNotIn("outside-edit", self.states())
+        self.assertEqual(entries[-1]["hash"], cp._hash_definition(live))
 
     def test_rollback_to_an_unknown_state(self):
         result = history.rollback_definition("dataset", "d1", **TARGET, reason="undo", state_name="nope")

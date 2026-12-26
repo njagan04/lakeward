@@ -135,7 +135,7 @@ To share one server with a team's chatbot, run it over HTTP. It then acts as its
 lakeward adf --transport http   # http://127.0.0.1:8765/mcp, token in ~/.lakeward/adf/http-token
 ```
 
-It only listens on localhost. To serve it on another address, put a TLS proxy in front and pass `--host`, `--allowed-host` and `--behind-tls-proxy`.
+It only listens on localhost. To serve it on another address, put a TLS proxy in front and pass `--host`, `--allowed-host` and `--behind-tls-proxy`. Read [HTTP mode in SECURITY.md](SECURITY.md#http-mode) first: anyone with the token can do everything the server can.
 
 ## Contributing
 
