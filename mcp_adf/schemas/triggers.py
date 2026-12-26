@@ -1,5 +1,7 @@
 from mcp.types import Tool, ToolAnnotations
 
+from mcp_adf.schemas._shared import run_list_arguments
+
 TOOLS = [
     Tool(
         name="create_trigger",
@@ -115,6 +117,7 @@ TOOLS = [
             "properties": {
                 "trigger_name": {"type": "string"},
                 "days": {"type": "integer", "default": 7},
+                **run_list_arguments("Succeeded", "Failed", "Inprogress"),
             },
             "required": ["trigger_name"],
         },

@@ -323,6 +323,31 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
                     self.assertPart({**expected, "reason": "why"}, result)
                     self.assertEqual(self.azure.actions, [request])
 
+    async def test_run_lists_filter_by_status_and_say_when_they_are_cut(self):
+        self.fill()
+        for runs in (self.azure.pipeline_runs, self.azure.activity_runs["run-1"], self.azure.trigger_runs):
+            ok = {**runs[0], "status": "Succeeded"}
+            runs[1:] = [ok, ok]
+        lists = (
+            ("list_pipeline_runs", "runs", {}),
+            ("get_pipeline_run_history", "runs", {"pipeline_name": "load"}),
+            ("list_activity_runs", "activities", {"run_id": "run-1"}),
+            ("get_trigger_run_history", "runs", {"trigger_name": "nightly"}),
+        )
+        async with connect(server.server) as session:
+            for tool, key, arguments in lists:
+                with self.subTest(tool):
+                    for extra, count, cut in (
+                        ({}, 3, False),
+                        ({"status": "Failed"}, 1, False),
+                        ({"limit": 2}, 2, True),
+                        ({"limit": 2, "status": "Succeeded"}, 2, False),
+                    ):
+                        result = await self.call(session, tool, {**TARGET, **arguments, **extra})
+                        self.assertEqual((len(result[key]), "more" in result), (count, cut), extra)
+                    for bad in ({"status": "failed"}, {"limit": 0}, {"limit": 5000}):
+                        self.assertTrue((await session.call_tool(tool, {**TARGET, **arguments, **bad})).isError, bad)
+
     async def test_a_factory_connected_to_git_is_pointed_out(self):
         self.fill()
         repo = {"accountName": "contoso", "repositoryName": "adf", "collaborationBranch": "main", "rootFolder": "/"}

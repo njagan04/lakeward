@@ -1,6 +1,6 @@
 from azure.mgmt.datafactory.models import RunQueryFilter, TriggerResource
 
-from mcp_adf.tools._shared import _all_runs, _client, _recent, _to_wire_dict
+from mcp_adf.tools._shared import _client, _listed, _recent, _to_wire_dict
 from mcp_adf.tools._versioned import Kind, tools
 
 
@@ -101,6 +101,8 @@ def get_trigger_run_history(
     subscription_id: str,
     resource_group: str,
     days: int = 7,
+    status: str | None = None,
+    limit: int = 100,
 ) -> dict:
     """
     Trigger-run history — distinct from pipeline-run history. Needed for tumbling-window
@@ -111,24 +113,21 @@ def get_trigger_run_history(
     run_filter = _recent(
         days=days, filters=[RunQueryFilter(operand="TriggerName", operator="Equals", values=[trigger_name])]
     )
-    runs = _all_runs(
+    return _listed(
+        "runs",
         lambda p: client.trigger_runs.query_by_factory(resource_group, factory_name, p),
         run_filter,
         "TriggerRunTimestamp",
+        lambda r: {
+            "trigger_run_id": r.trigger_run_id,
+            "trigger_name": r.trigger_name,
+            "status": r.status,
+            "message": r.message,
+            "timestamp": str(r.trigger_run_timestamp),
+        },
+        status,
+        limit,
     )
-    return {
-        "runs": [
-            {
-                "trigger_run_id": r.trigger_run_id,
-                "trigger_name": r.trigger_name,
-                "status": r.status,
-                "message": r.message,
-                "timestamp": str(r.trigger_run_timestamp),
-            }
-            for r in runs
-            if r.trigger_name == trigger_name
-        ]
-    }
 
 
 def rerun_trigger_run(

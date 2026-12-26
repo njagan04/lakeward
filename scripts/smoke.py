@@ -99,8 +99,10 @@ async def read_only(s: Smoke, factory: str | None) -> None:
             pipeline_name=names[0],
             show=lambda b: f"{len(b.get('activities', []))} activities",
         )
-    runs = (await s.call("list_pipeline_runs", hours=24 * 7, show=count("runs"))).get("runs", [])
-    failed = next((r for r in runs if r["status"] == "Failed" and r["end"] != "None"), None)
+    await s.call("list_pipeline_runs", hours=24 * 7, show=count("runs"))
+    runs = (await s.call("list_pipeline_runs", hours=24 * 7, status="Failed", show=count("runs"))).get("runs", [])
+    s.check(all(r["status"] == "Failed" for r in runs), "status=Failed lists only failed runs")
+    failed = next((r for r in runs if r["end"] != "None"), None)
     if not failed:
         print("      no failed run in the last 7 days: failure diagnosis not tested")
         return

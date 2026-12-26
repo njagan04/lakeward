@@ -94,11 +94,11 @@ class FakeAzure:
 
     def _post(self, path, body, query):
         if path == "queryPipelineRuns":
-            return 200, _query(self.pipeline_runs, body, "PipelineName", "pipelineName")
+            return 200, _query(self.pipeline_runs, body, PipelineName="pipelineName")
         if path == "queryTriggerRuns":
-            return 200, _query(self.trigger_runs, body, "TriggerName", "triggerName")
+            return 200, _query(self.trigger_runs, body, TriggerName="triggerName")
         if m := re.fullmatch("pipelineruns/([^/]+)/queryActivityruns", path):
-            return 200, {"value": self.activity_runs.get(m[1], [])}
+            return 200, _query(self.activity_runs.get(m[1], []), body)
         if m := re.fullmatch("integrationRuntimes/([^/]+)/getStatus", path):
             return 200, {"name": m[1], **self.resources["integrationRuntimes", m[1]]}
         self.actions.append((path, query or body))
@@ -116,10 +116,11 @@ class FakeAzure:
         return _error(404, "UnknownPath")
 
 
-def _query(runs, body, operand, field):
+def _query(runs, body, **fields):
+    fields["Status"] = "status"
     for f in body.get("filters") or []:
-        assert (f["operand"], f["operator"]) == (operand, "Equals"), f
-        runs = [r for r in runs if r[field] in f["values"]]
+        assert f["operator"] == "Equals", f
+        runs = [r for r in runs if r[fields[f["operand"]]] in f["values"]]
     return {"value": runs}
 
 

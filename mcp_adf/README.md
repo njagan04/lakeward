@@ -175,8 +175,8 @@ Create it with `az role definition create --role-definition @lakeward-adf-reader
 | `get_pipeline_definition` | read-only | Activity graph (names/types/ExecutePipeline refs) only — no timeout/query/dataset detail. |
 | `get_pipeline_definition_raw` | read-only | Full definition — typeProperties, queries, dataset/linked-service refs, timeout/retry policy. The evidence tool for diagnosis, and the editable input to `update_pipeline_definition`. |
 | `get_pipeline_run_status` | read-only | One run's current status and the parameters it ran with. Check it before a rerun. |
-| `get_pipeline_run_history` | read-only | Recent runs for **one** pipeline. |
-| `list_pipeline_runs` | read-only | Recent runs across **the whole factory** in a time window — matches ADF Studio's Monitor tab ("last 24 hours"). |
+| `get_pipeline_run_history` | read-only | Recent runs for **one** pipeline, optionally with one status. |
+| `list_pipeline_runs` | read-only | Recent runs across **the whole factory** in a time window, optionally with one status — matches ADF Studio's Monitor tab ("failed, last 24 hours"). |
 | `get_activity_run_history` | read-only | Aggregated failure counts/last error code per activity across recent runs. |
 | `get_activity_run_error` | read-only | Error detail for the failed run behind a failure event: the run that ended closest to `event_timestamp`. Usually the diagnosis starting point. |
 | `list_activity_runs` | read-only | Every activity in one specific run (name/type/status/timing/activity_run_id), no input/output payload. |
@@ -185,6 +185,8 @@ Create it with `az role definition create --role-definition @lakeward-adf-reader
 | `update_pipeline_definition` | mutating | Overwrite a pipeline's full definition to apply a fix. |
 | `rerun_pipeline` | mutating | Repeat a failed run with its own parameters, from the start or from the failed activity, or start a fresh run with given parameters. |
 | `cancel_pipeline_run` | mutating | Cancel a running/hung run. |
+
+The tools that list runs return the newest 100 (`limit` goes up to 1,000) and say when there are more.
 
 </details>
 

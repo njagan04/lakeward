@@ -5,7 +5,7 @@ from functools import cache, lru_cache
 import azure.mgmt.datafactory.models as _adf_models
 from azure.core.exceptions import ResourceNotFoundError
 from azure.mgmt.datafactory import DataFactoryManagementClient
-from azure.mgmt.datafactory.models import RunFilterParameters, RunQueryOrderBy
+from azure.mgmt.datafactory.models import RunFilterParameters, RunQueryFilter, RunQueryOrderBy
 
 from mcp_adf.auth import get_credential
 
@@ -335,13 +335,13 @@ def _live(get) -> dict | None:
 _MAX_RUNS = 10_000
 
 
-def _all_runs(query, run_filter, order_field: str) -> list:
+def _all_runs(query, run_filter, order_field: str, limit: int = _MAX_RUNS) -> list:
     """
     Every run matching `run_filter`, newest first. ADF returns at most 100 runs per call
     with a continuation_token and no order unless asked, so a single call silently misses
     runs on a busy factory. `query` takes the filter and calls query_by_factory /
     query_by_pipeline_run; `order_field` is "RunStart", "ActivityRunStart" or
-    "TriggerRunTimestamp".
+    "TriggerRunTimestamp". Stops asking for pages once it has `limit` runs.
     """
     run_filter.order_by = [RunQueryOrderBy(order_by=order_field, order="DESC")]
     run_filter.continuation_token = None
@@ -349,9 +349,20 @@ def _all_runs(query, run_filter, order_field: str) -> list:
     while True:
         page = query(run_filter)
         runs.extend(page.value or [])
-        if not page.continuation_token or len(runs) >= _MAX_RUNS:
-            return runs[:_MAX_RUNS]
+        if not page.continuation_token or len(runs) >= limit:
+            return runs[:limit]
         run_filter.continuation_token = page.continuation_token
+
+
+def _listed(key: str, query, run_filter, order_field: str, row, status: str | None, limit: int) -> dict:
+    """The answer of a tool that lists runs: {key: the newest `limit` runs as `row` shows them},
+    filtered by Azure, and a note when there are more, so a cut list never looks complete."""
+    if status:
+        by_status = RunQueryFilter(operand="Status", operator="Equals", values=[status])
+        run_filter.filters = [*(run_filter.filters or []), by_status]
+    runs = _all_runs(query, run_filter, order_field, limit + 1)
+    more = {"more": f"Only the newest {limit} are listed; there are more. Narrow the time or status, or raise limit."}
+    return {key: [row(r) for r in runs[:limit]], **(more if len(runs) > limit else {})}
 
 
 def _recent(days: float = 0, hours: float = 0, **filters) -> RunFilterParameters:

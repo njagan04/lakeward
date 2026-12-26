@@ -1,5 +1,7 @@
 from mcp.types import Tool, ToolAnnotations
 
+from mcp_adf.schemas._shared import run_list_arguments
+
 TOOLS = [
     Tool(
         name="list_pipelines",
@@ -58,6 +60,7 @@ TOOLS = [
             "properties": {
                 "run_id": {"type": "string"},
                 "days": {"type": "integer", "default": 30, "description": "How far back to search for the run."},
+                **run_list_arguments("Queued", "InProgress", "Succeeded", "Failed", "Cancelled"),
             },
             "required": ["run_id"],
         },
@@ -97,6 +100,7 @@ TOOLS = [
             "properties": {
                 "pipeline_name": {"type": "string"},
                 "days": {"type": "integer", "default": 7},
+                **run_list_arguments("Queued", "InProgress", "Succeeded", "Failed", "Canceling", "Cancelled"),
             },
             "required": ["pipeline_name"],
         },
@@ -104,11 +108,12 @@ TOOLS = [
     ),
     Tool(
         name="list_pipeline_runs",
-        description="Runs of every pipeline in the factory within a time window, like ADF Studio's Monitor tab. Use for factory-wide questions instead of get_pipeline_run_history per pipeline.",
+        description="Runs of every pipeline in the factory within a time window, like ADF Studio's Monitor tab. Filter by status, e.g. Failed. Use for factory-wide questions instead of get_pipeline_run_history per pipeline.",
         inputSchema={
             "type": "object",
             "properties": {
                 "hours": {"type": "integer", "default": 24, "description": "How far back to search, in hours."},
+                **run_list_arguments("Queued", "InProgress", "Succeeded", "Failed", "Canceling", "Cancelled"),
             },
             "required": [],
         },

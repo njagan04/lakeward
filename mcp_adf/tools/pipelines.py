@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from azure.mgmt.datafactory import DataFactoryManagementClient
 from azure.mgmt.datafactory.models import PipelineResource, RunFilterParameters, RunQueryFilter
 
-from mcp_adf.tools._shared import _all_runs, _client, _recent, _to_wire_dict
+from mcp_adf.tools._shared import _all_runs, _client, _listed, _recent, _to_wire_dict
 from mcp_adf.tools._versioned import Kind, tools
 
 # Runs queried at once: fits the 10 connections the client keeps open, and stays gentle on ADF's
@@ -263,12 +263,30 @@ def _activity_runs(client, resource_group: str, factory_name: str, run_id: str, 
     )
 
 
+def _activity_row(a) -> dict:
+    """One activity run as list_activity_runs returns it."""
+    # Azure gives a step that a resumed run skipped a status and timing of its own.
+    reused = (a.additional_properties or {}).get("recoveryStatus") == "Skipped"
+    return {
+        "activity_run_id": a.activity_run_id,
+        "activity_name": a.activity_name,
+        "activity_type": a.activity_type,
+        "status": a.status,
+        "start": str(a.activity_run_start),
+        "end": str(a.activity_run_end),
+        "duration_in_ms": a.duration_in_ms,
+        **({"reused_from_earlier_run": True} if reused else {}),
+    }
+
+
 def list_activity_runs(
     run_id: str,
     factory_name: str,
     subscription_id: str,
     resource_group: str,
     days: int = 30,
+    status: str | None = None,
+    limit: int = 100,
 ) -> dict:
     """
     Lists every activity in a specific pipeline run — name, type, status, timing, and
@@ -279,27 +297,17 @@ def list_activity_runs(
     input/output for just the activities that matter.
     """
     client = _client(subscription_id)
-    activities = _activity_runs(client, resource_group, factory_name, run_id, days)
     return {
         "run_id": run_id,
-        "activities": [
-            {
-                "activity_run_id": a.activity_run_id,
-                "activity_name": a.activity_name,
-                "activity_type": a.activity_type,
-                "status": a.status,
-                "start": str(a.activity_run_start),
-                "end": str(a.activity_run_end),
-                "duration_in_ms": a.duration_in_ms,
-                # Azure gives a step that a resumed run skipped a status and timing of its own.
-                **(
-                    {"reused_from_earlier_run": True}
-                    if (a.additional_properties or {}).get("recoveryStatus") == "Skipped"
-                    else {}
-                ),
-            }
-            for a in activities
-        ],
+        **_listed(
+            "activities",
+            lambda p: client.activity_runs.query_by_pipeline_run(resource_group, factory_name, run_id, p),
+            _recent(days=days),
+            "ActivityRunStart",
+            _activity_row,
+            status,
+            limit,
+        ),
     }
 
 
@@ -380,16 +388,23 @@ def get_pipeline_run_history(
     subscription_id: str,
     resource_group: str,
     days: int = 7,
+    status: str | None = None,
+    limit: int = 100,
 ) -> dict:
     """Evidence loop — recent run patterns for a pipeline."""
     client = _client(subscription_id)
     run_filter = _recent(
         days=days, filters=[RunQueryFilter(operand="PipelineName", operator="Equals", values=[pipeline_name])]
     )
-    runs = _all_runs(
-        lambda p: client.pipeline_runs.query_by_factory(resource_group, factory_name, p), run_filter, "RunStart"
+    return _listed(
+        "runs",
+        lambda p: client.pipeline_runs.query_by_factory(resource_group, factory_name, p),
+        run_filter,
+        "RunStart",
+        _run_row,
+        status,
+        limit,
     )
-    return {"runs": [_run_row(r) for r in runs]}
 
 
 def list_pipeline_runs(
@@ -397,14 +412,21 @@ def list_pipeline_runs(
     subscription_id: str,
     resource_group: str,
     hours: int = 24,
+    status: str | None = None,
+    limit: int = 100,
 ) -> dict:
     """Factory-wide run sweep — every pipeline's runs in the window, like ADF Studio's Monitor tab."""
     client = _client(subscription_id)
     run_filter = _recent(hours=hours)
-    runs = _all_runs(
-        lambda p: client.pipeline_runs.query_by_factory(resource_group, factory_name, p), run_filter, "RunStart"
+    return _listed(
+        "runs",
+        lambda p: client.pipeline_runs.query_by_factory(resource_group, factory_name, p),
+        run_filter,
+        "RunStart",
+        lambda r: {"pipeline_name": r.pipeline_name, **_run_row(r)},
+        status,
+        limit,
     )
-    return {"runs": [{"pipeline_name": r.pipeline_name, **_run_row(r)} for r in runs]}
 
 
 def get_pipeline_definition(

@@ -28,17 +28,11 @@ class RunPagingTest(unittest.TestCase):
         self.assertEqual(runs, ["r1", "r2", "r3", "r4"])
         self.assertEqual(calls, [(None, "RunStart"), ("t1", "RunStart"), ("t2", "RunStart")])
 
-    def test_stops_at_the_cap(self):
-        query, _ = pages(["a"] * 3, ["b"] * 3, ["c"] * 3)
-        with mock.patch.object(_shared, "_MAX_RUNS", 4):
-            self.assertEqual(
-                len(
-                    _shared._all_runs(
-                        query, RunFilterParameters(last_updated_after=0, last_updated_before=1), "RunStart"
-                    )
-                ),
-                4,
-            )
+    def test_stops_asking_once_it_has_enough(self):
+        query, calls = pages(["a"] * 3, ["b"] * 3, ["c"] * 3)
+        window = RunFilterParameters(last_updated_after=0, last_updated_before=1)
+        self.assertEqual(len(_shared._all_runs(query, window, "RunStart", limit=4)), 4)
+        self.assertEqual(len(calls), 2)
 
     def test_trigger_history_filters_on_the_server_and_pages(self):
         def run(name):
