@@ -20,8 +20,7 @@ class CreateHistoryTest(unittest.TestCase):
         self.enterContext(mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name)))
         self.client = mock.Mock()
         for module in (_versioned, pipelines, datasets, data_flows, triggers, linked_services, global_parameters):
-            if hasattr(module, "_client"):
-                self.enterContext(mock.patch.object(module, "_client", return_value=self.client))
+            self.enterContext(mock.patch.object(module, "_client", return_value=self.client))
 
     def test_rejected_writes_leave_no_history(self):
         cases = [

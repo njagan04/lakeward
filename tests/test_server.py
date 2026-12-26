@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import mkdtemp
 from unittest import mock
 
-# Open by default: no target or credential configuration at all.
+# No target and no mode configured: each test sets the mode it needs.
 for _k in (
     "ADF_FACTORY_NAME",
     "ADF_RESOURCE_GROUP",
@@ -80,7 +80,7 @@ class ServerTest(unittest.TestCase):
         run = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, check=True)
         self.assertEqual(run.stdout.split("\n")[:2], ["[]", "True"])
 
-    def test_starts_with_no_configuration(self):
+    def test_allow_writes_env_opens_writes(self):
         self.assertEqual(len(_load_server()._TOOLS), 49)
 
     def test_read_only_by_default(self):
@@ -88,8 +88,9 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(tools and all(t.annotations.readOnlyHint for t in tools))
 
     def test_read_only_wins_over_allow_writes(self):
-        tools = _load_server(read_only=True, allow_writes=True)._TOOLS
+        full, tools = _load_server()._TOOLS, _load_server(read_only=True, allow_writes=True)._TOOLS
         self.assertTrue(all(t.annotations.readOnlyHint for t in tools))
+        self.assertLess(len(tools), len(full))
 
     def test_read_only_env_wins_over_allow_writes_flag(self):
         server = _load_server(read_only=True, allow_writes=False)
@@ -136,11 +137,6 @@ class ServerTest(unittest.TestCase):
         text = _load_server()._INSTRUCTIONS
         self.assertIn("DIAGNOSE FULLY", text)
         self.assertIn("list_factories", text)
-
-    def test_read_only_hides_mutating_tools(self):
-        full, ro = _load_server()._TOOLS, _load_server(read_only=True)._TOOLS
-        self.assertTrue(all(t.annotations.readOnlyHint for t in ro))
-        self.assertLess(len(ro), len(full))
 
     def test_missing_factory_is_a_tool_error_not_a_crash(self):
         result = _call(_load_server(), "list_pipelines", {}, lambda **kw: {})

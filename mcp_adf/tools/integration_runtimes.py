@@ -47,8 +47,8 @@ def get_integration_runtime_status(
     props = status.properties
     result = {
         "name": integration_runtime_name,
-        "type": getattr(props, "type", None),
-        "state": getattr(props, "state", None),
+        "type": props.type,
+        "state": props.state,
     }
     if props.type == "SelfHosted":
         result |= {
@@ -71,7 +71,7 @@ def start_integration_runtime(
     reason: str,
 ) -> dict:
     """
-    Starts a stopped Azure-SSIS (ManagedReserved) integration runtime.
+    Starts a stopped Azure-SSIS integration runtime.
 
     Does NOT apply to self-hosted integration runtimes: a self-hosted IR is a Windows
     service on customer infrastructure with no remote-start API anywhere in this SDK.

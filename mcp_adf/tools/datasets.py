@@ -39,7 +39,7 @@ def get_dataset_definition_raw(
 ) -> dict:
     """
     Full dataset definition (schema, structure, linked service reference, parameters) —
-    the evidence needed to diagnose `schema_drift` (source/sink no longer matches the
+    the evidence needed to diagnose schema drift (source/sink no longer matches the
     dataset's declared schema). Feed the returned dict back into update_dataset_definition
     (with edits applied) to apply a fix.
     """

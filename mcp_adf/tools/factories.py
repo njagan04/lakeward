@@ -94,7 +94,7 @@ def git_note(subscription_id: str, resource_group: str, factory_name: str) -> st
     return note
 
 
-def list_factories(subscription_id: str | None = None, **_) -> dict:
+def list_factories(subscription_id: str | None = None) -> dict:
     """Every factory the login can see, in one subscription or across all of them."""
     factories, skipped = [], []
 

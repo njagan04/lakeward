@@ -12,8 +12,8 @@ from mcp_adf.audit import STATE_DIR
 # the ordered timeline of checkpoints (timestamp/reason/state_name/hash), so re-visiting
 # identical content (e.g. A -> B -> A) reuses the existing blob instead of duplicating it.
 # A per-resource "_cursor.json" tracks which checkpoint the live Azure resource currently
-# matches, independent of the index, so back_*/forward_* can move through history like
-# `git checkout` without ever rewriting the index. Stored under audit.STATE_DIR.
+# matches, independent of the index, so back_definition/forward_definition can move through
+# history like `git checkout` without ever rewriting the index. Stored under audit.STATE_DIR.
 _SNAPSHOT_DIR = STATE_DIR / "_snapshot"
 
 
@@ -97,9 +97,9 @@ def _write_cursor(kind: str, factory_name: str, resource_name: str, sequence: in
     _cursor_path(kind, factory_name, resource_name).write_text(json.dumps({"sequence": sequence}))
 
 
-def _slugify(text: str, max_len: int = 40) -> str:
+def _slugify(text: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
-    return slug[:max_len].strip("-") or "state"
+    return slug[:40].strip("-") or "state"
 
 
 def _push_snapshot(
@@ -118,7 +118,7 @@ def _push_snapshot(
     hash, like a git commit pointing at a tree. Identical content (e.g. re-visiting an
     earlier definition) reuses the existing blob instead of storing it again. Nothing in
     the index is ever rewritten or removed, so every checkpoint stays queryable
-    (list_*_snapshots) and re-visitable (rollback/back/forward) indefinitely.
+    (list_snapshots) and re-visitable (rollback/back/forward) indefinitely.
     `action="create"` is the one special case: it means "the resource did not exist at
     this point" (definition=None, no blob) — moving to it means delete, not restore.
     """
@@ -141,14 +141,14 @@ def _push_snapshot(
     with index_path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry) + "\n")
     # A genuine create/update always becomes the new "current" state, regardless of
-    # where the cursor was left by a previous back_*/forward_* call.
+    # where the cursor was left by a previous back_definition/forward_definition call.
     _write_cursor(kind, factory_name, resource_name, sequence)
-    return {**entry, "definition": definition}
+    return entry
 
 
 def _ensure_baseline(kind: str, factory_name: str, resource_name: str, current_definition: dict, reason: str) -> None:
     """
-    If this resource has no history yet (e.g. it already existed before any create_pipeline/
+    If this resource has no history yet (e.g. it already existed before any create_*/
     update_*_definition call ever touched it), captures its as-found content as the first
     checkpoint ("initial") before any change is applied — otherwise that original state
     would never be nameable or reachable again once the first update overwrites it.

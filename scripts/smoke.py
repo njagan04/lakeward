@@ -54,15 +54,12 @@ class Smoke:
         ok = refused == expect_error
         detail = (show(body) if show and not refused else refused) or ""
         tool += f" ({args['resource_type']})" if "resource_type" in args else ""
-        self.report(ok, f"{tool:38} {ms:7.0f} ms  {' '.join(str(detail).split())[:400]}")
+        self.check(ok, f"{tool:38} {ms:7.0f} ms  {' '.join(str(detail).split())[:400]}")
         return body
 
-    def report(self, ok: bool, line: str) -> None:
+    def check(self, ok: bool, line: str) -> None:
         self.failures += not ok
         print(f"{'ok  ' if ok else 'FAIL'}  {line}", flush=True)
-
-    def check(self, ok: bool, what: str) -> None:
-        self.report(ok, what)
 
 
 async def read_only(s: Smoke, factory: str | None) -> None:

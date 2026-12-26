@@ -78,8 +78,8 @@ TOOLS = [
                 },
                 "state_name": {
                     "type": "string",
-                    "description": "Optional name for the state being saved (what the parameter looked like "
-                    "before this change). Defaults to a slug of change_summary if omitted.",
+                    "description": "Optional name for the state being saved. Defaults to a slug of "
+                    "change_summary if omitted.",
                 },
             },
             "required": ["global_parameter_name", "definition", "reason", "change_summary"],

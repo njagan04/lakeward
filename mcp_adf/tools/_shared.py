@@ -40,19 +40,18 @@ def _find_miscased_fields(obj, path: str = "") -> list[str]:
     """
     Recursively walks a deserialized SDK model object tree looking for
     `additional_properties` keys that are a miscased (snake_case) version of a REAL
-    attribute the model has under a different, correctly-cased name — the exact failure
-    mode that caused the dependsOn/typeProperties bug (see _to_wire_dict): a caller-supplied
-    key `Model.deserialize()` doesn't recognize is silently dropped into
-    `additional_properties` instead of raising, so the field never reaches ADF, with no
-    error to signal it. Returns human-readable warnings; empty list if nothing looks wrong.
+    attribute the model has under a different, correctly-cased name (see _to_wire_dict for
+    how a definition ends up with such keys): a caller-supplied key `Model.deserialize()`
+    doesn't recognize is silently dropped into `additional_properties` instead of raising,
+    so the field never reaches ADF, with no error to signal it.
+    Returns human-readable warnings; empty list if nothing looks wrong.
 
     Deliberately does NOT flag every `additional_properties` entry — ADF genuinely allows
     arbitrary custom properties on activities. Only flags a key that EXACTLY matches a real
     Python attribute name this object type has (e.g. "depends_on", "wait_time_in_seconds").
-    That's the unambiguous signature of the bug: `.as_dict()`'s output (Python attribute
-    names) fed into `.deserialize()`, which only recognizes wire keys (e.g. "dependsOn") —
-    a genuine custom property would essentially never happen to collide with a real
-    attribute's exact Python name.
+    That's the unambiguous signature of `.as_dict()`'s output (Python attribute names) fed into
+    `.deserialize()`, which only recognizes wire keys (e.g. "dependsOn") — a genuine custom
+    property would essentially never happen to collide with a real attribute's exact Python name.
     """
     warnings: list[str] = []
     if obj is None:
@@ -92,8 +91,6 @@ def _find_miscased_fields(obj, path: str = "") -> list[str]:
         )
 
     for attr_name in real_names:
-        if attr_name == "additional_properties":
-            continue
         try:
             value = getattr(obj, attr_name)
         except AttributeError:
@@ -258,7 +255,7 @@ def _find_dropped_flattened_fields(raw: dict, model_cls, path: str = "", is_top:
     `is_top`: PipelineResource/DatasetResource/LinkedServiceResource/DataFlowResource/
     GlobalParameterResource all support the SDK's client-flatten shorthand for their own
     top-level "properties" wrapper — callers may pass either the ARM-nested shape or the
-    flat shape with "properties" omitted (this codebase always uses the flat shape). That
+    flat shape with "properties" omitted (this codebase passes only pipelines flat). That
     shorthand is specific to the outermost "properties" wrapper — nested namespaces like
     an activity's own "typeProperties" always require the literal key to be present
     (confirmed empirically) — so the fallback below only applies at the top level.

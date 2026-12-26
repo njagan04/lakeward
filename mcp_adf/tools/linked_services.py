@@ -44,10 +44,10 @@ def get_linked_service(
     resource_group: str,
 ) -> dict:
     """
-    Evidence loop — name and type only (e.g. "AzureSqlDatabase"). Does NOT include the
+    Name and type only (e.g. "AzureSqlDatabase"). Does NOT include the
     actual configured host/port/connection string — those live in typeProperties, which
     this deliberately lightweight tool omits. Use get_linked_service_definition_raw for
-    the real connection details (needed for `network`/`config` diagnosis), or to get an
+    the real connection details (needed to diagnose network/config failures), or to get an
     editable structure for update_linked_service_definition.
     """
     client = _client(subscription_id)
@@ -64,8 +64,8 @@ def list_linked_services(
 ) -> dict:
     """
     Factory-wide linked-service sweep, vs. get_linked_service's single lookup. Useful when
-    the failing linked service isn't known by name up front (e.g. a `network` or
-    `credential_expired` error only names a dataset or activity, not the linked service).
+    the failing linked service isn't known by name up front (e.g. a network or
+    expired-credential error only names a dataset or activity, not the linked service).
     """
     client = _client(subscription_id)
     services = client.linked_services.list_by_factory(resource_group, factory_name)
@@ -85,7 +85,7 @@ def get_linked_service_definition_raw(
     """
     Full linked-service definition — the actual configured host/port/connection string
     live in typeProperties (e.g. AzureSqlDatabase's typeProperties.connectionString), which
-    get_linked_service deliberately omits. Use this during diagnosis of `network`/`config`
+    get_linked_service deliberately omits. Use this during diagnosis of network/config
     failures to see the real configured server address, and as the editable structure to
     feed back into update_linked_service_definition (with edits applied) to apply a fix.
     """

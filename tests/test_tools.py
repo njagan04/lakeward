@@ -27,7 +27,8 @@ PIPELINE = {
             "name": "run child",
             "type": "ExecutePipeline",
             "typeProperties": {"pipeline": {"referenceName": "child", "type": "PipelineReference"}},
-        }
+        },
+        {"name": "wait", "type": "Wait", "typeProperties": {"waitTimeInSeconds": 1}},
     ]
 }
 TRIGGER = {
@@ -89,7 +90,10 @@ READS = {
         {"pipeline_name": "load"},
         {
             "name": "load",
-            "activities": [{"name": "run child", "type": "ExecutePipeline", "references_pipeline": "child"}],
+            "activities": [
+                {"name": "run child", "type": "ExecutePipeline", "references_pipeline": "child"},
+                {"name": "wait", "type": "Wait"},
+            ],
         },
     ),
     "get_pipeline_definition_raw": ({"pipeline_name": "load"}, PIPELINE),

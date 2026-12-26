@@ -38,14 +38,7 @@ class VersionedTest(unittest.TestCase):
         ops = _versioned._client.return_value.pipelines
         ops.get.side_effect = ResourceNotFoundError("missing")
         miscased = {"activities": [{"name": "w", "type": "Wait", "typeProperties": {"wait_time_in_seconds": 5}}]}
-        result = pipelines.create_pipeline(
-            pipeline_name="p1",
-            factory_name="f1",
-            subscription_id="s",
-            resource_group="rg",
-            definition=miscased,
-            reason="r",
-        )
+        result = pipelines.create_pipeline(pipeline_name="p1", **TARGET, definition=miscased, reason="r")
         self.assertIn("error", result)
         ops.create_or_update.assert_not_called()
         self.assertEqual(cp._list_snapshots("pipeline", "f1", "p1"), [])

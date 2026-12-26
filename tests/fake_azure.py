@@ -105,9 +105,8 @@ class FakeAzure:
         if re.fullmatch("pipelines/[^/]+/createRun", path):
             return 200, {"runId": "new-run"}
         if m := re.fullmatch("triggers/([^/]+)/(start|stop)", path):
-            self.resources["triggers", m[1]]["properties"]["runtimeState"] = {"start": "Started", "stop": "Stopped"}[
-                m[2]
-            ]
+            state = {"start": "Started", "stop": "Stopped"}[m[2]]
+            self.resources["triggers", m[1]]["properties"]["runtimeState"] = state
             return 200, None
         if m := re.fullmatch("integrationRuntimes/([^/]+)/(start|stop)", path):
             state = {"start": "Starting", "stop": "Stopping"}[m[2]]

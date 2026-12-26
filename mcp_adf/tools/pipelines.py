@@ -219,7 +219,7 @@ def get_activity_run_error(
     any ExecutePipeline activity chains until the leaf failed activity is found.
 
     Example for Master → Pipeline B → Pipeline C → Copy Activity (Failed):
-    Returns the full execution path so the classifier and investigator see the real
+    Returns the full execution path so the caller sees the real
     root cause, not just "Execute Pipeline activity failed."
     """
     client = _client(subscription_id)
@@ -251,15 +251,6 @@ def get_activity_run_error(
         pipeline_name,
         window_start,
         window_end,
-    )
-
-
-def _activity_runs(client, resource_group: str, factory_name: str, run_id: str, days: float) -> list:
-    """Every activity run of one pipeline run updated in the last `days` days, newest first."""
-    return _all_runs(
-        lambda p: client.activity_runs.query_by_pipeline_run(resource_group, factory_name, run_id, p),
-        _recent(days=days),
-        "ActivityRunStart",
     )
 
 
@@ -325,8 +316,8 @@ def get_activity_run_io(
     actual resolved input parameters and captured output ADF recorded for that exact
     execution. Often the concrete evidence a bare error message doesn't show: the real
     query a Copy/Lookup activity ran after parameter/expression substitution, rows
-    affected, or a Lookup's actual returned data — usually essential for `business_logic`/
-    `config` diagnosis where the failure is about what data was involved, not just that
+    affected, or a Lookup's actual returned data — usually essential for logic and
+    config failures, where the failure is about what data was involved, not just that
     something failed.
 
     ADF has no "get activity run by id" API — this queries every activity run for the
@@ -335,7 +326,11 @@ def get_activity_run_io(
     leaf/execution_path, so this is a natural follow-up call, not a fresh lookup.
     """
     client = _client(subscription_id)
-    activities = _activity_runs(client, resource_group, factory_name, run_id, days)
+    activities = _all_runs(
+        lambda p: client.activity_runs.query_by_pipeline_run(resource_group, factory_name, run_id, p),
+        _recent(days=days),
+        "ActivityRunStart",
+    )
     for a in activities:
         if a.activity_run_id == activity_run_id:
             return {
@@ -356,7 +351,7 @@ def get_pipeline_run_status(
     subscription_id: str,
     resource_group: str,
 ) -> dict:
-    """Freshness check before executing an approved rerun."""
+    """One run's current status, message and parameters: check it before a rerun."""
     client = _client(subscription_id)
     run = client.pipeline_runs.get(resource_group, factory_name, run_id)
     return {
@@ -391,7 +386,7 @@ def get_pipeline_run_history(
     status: str | None = None,
     limit: int = 100,
 ) -> dict:
-    """Evidence loop — recent run patterns for a pipeline."""
+    """Recent runs of one pipeline."""
     client = _client(subscription_id)
     run_filter = _recent(
         days=days, filters=[RunQueryFilter(operand="PipelineName", operator="Equals", values=[pipeline_name])]
@@ -436,7 +431,7 @@ def get_pipeline_definition(
     resource_group: str,
 ) -> dict:
     """
-    Evidence loop — pipeline structure with activity types and ExecutePipeline references only.
+    Pipeline structure with activity types and ExecutePipeline references only.
     For a failing activity's timeout policy, dataset/linked-service references, or query —
     the fields that usually explain WHY it failed — use get_pipeline_definition_raw instead.
     """
@@ -480,15 +475,10 @@ def get_activity_run_history(
       }
     """
     client = _client(subscription_id)
-    now = datetime.now(UTC)
-    window_start = now - timedelta(days=days)
-    window_end = now
-
-    run_filter = RunFilterParameters(
-        last_updated_after=window_start,
-        last_updated_before=window_end,
-        filters=[RunQueryFilter(operand="PipelineName", operator="Equals", values=[pipeline_name])],
+    run_filter = _recent(
+        days=days, filters=[RunQueryFilter(operand="PipelineName", operator="Equals", values=[pipeline_name])]
     )
+    window_start, window_end = run_filter.last_updated_after, run_filter.last_updated_before
     runs = _all_runs(
         lambda p: client.pipeline_runs.query_by_factory(resource_group, factory_name, p), run_filter, "RunStart"
     )

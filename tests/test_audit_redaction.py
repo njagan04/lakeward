@@ -10,7 +10,7 @@ from mcp_adf import audit
 
 ARGS = {
     "factory_name": "f1",
-    "linked_service_name": "sql",
+    "service_name": "sql",
     "reason": "rotate host",
     "definition": {
         "type": "AzureSqlDatabase",

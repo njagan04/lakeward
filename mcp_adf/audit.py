@@ -105,7 +105,7 @@ def log_call(
     requires_confirmation: bool = False,
     client: str | None = None,
 ) -> None:
-    """Appends one audit entry to logs/<YYYY-MM-DD>/audit.jsonl.
+    """Appends one audit entry to _logs/<YYYY-MM-DD>/audit.jsonl.
 
     The log records what was done, not the data it was done with: a `definition` argument
     is kept only as a fingerprint (the content itself is in the snapshot taken by the tool),
@@ -115,8 +115,7 @@ def log_call(
     `blocked`/`requires_confirmation` distinguish a tool call that returned an
     {"error": ...} or {"requires_confirmation": ...} dict (no raised exception, but
     also not a genuine success — e.g. a rejected miscased-field write, or the
-    pre-delete rollback confirmation gate) from an actual successful mutation. Without
-    these, both outcomes were previously indistinguishable from success under "result".
+    pre-delete rollback confirmation gate) from an actual successful mutation.
     """
     now = datetime.now(UTC)
     day_dir = _LOG_DIR / now.strftime("%Y-%m-%d")

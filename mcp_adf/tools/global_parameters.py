@@ -15,7 +15,6 @@ from mcp_adf.tools._versioned import Kind, tools
 # independent of what the real Azure resource is named.
 _DEFAULT_RESOURCE_NAME = "default"
 
-
 _CONFLICT = {
     "error": "conflict",
     "message": (
@@ -35,10 +34,6 @@ def _read(client, resource_group: str, factory_name: str) -> tuple[dict, str | N
         return {}, None
     wire = _to_wire_dict(resource)
     return (wire if isinstance(wire, dict) else {}), resource.etag
-
-
-def _get_all_properties(client, resource_group: str, factory_name: str) -> dict:
-    return _read(client, resource_group, factory_name)[0]
 
 
 def _if_match(etag: str | None) -> dict:
@@ -101,7 +96,7 @@ def list_global_parameters(
     first one is added — see create_global_parameter).
     """
     client = _client(subscription_id)
-    properties = _get_all_properties(client, resource_group, factory_name)
+    properties, _ = _read(client, resource_group, factory_name)
     return {
         "global_parameters": [
             {"name": name, "type": spec.get("type"), "value": spec.get("value")} for name, spec in properties.items()
@@ -121,7 +116,7 @@ def get_global_parameter_definition_raw(
     a stale connection string or environment flag baked in as a global.
     """
     client = _client(subscription_id)
-    properties = _get_all_properties(client, resource_group, factory_name)
+    properties, _ = _read(client, resource_group, factory_name)
     if global_parameter_name not in properties:
         return {"error": "global_parameter_not_found", "global_parameter_name": global_parameter_name}
     return properties[global_parameter_name]

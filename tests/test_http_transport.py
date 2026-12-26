@@ -21,8 +21,6 @@ INIT = {
     "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}},
 }
 HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
-
-
 AUTH = {**HEADERS, "Authorization": f"Bearer {TOKEN}"}
 
 

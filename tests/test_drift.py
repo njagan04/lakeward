@@ -50,7 +50,7 @@ class DriftTest(unittest.TestCase):
     def test_compares_with_the_cursor_not_the_newest(self):
         self.push(A, "a")
         self.push(B, "b")
-        cp._write_cursor(KIND, FACTORY, NAME, 1)  # after back_*: live should be A
+        cp._write_cursor(KIND, FACTORY, NAME, 1)  # after back_definition: live should be A
         cp._record_drift(KIND, FACTORY, NAME, A)
         self.assertEqual(self.names(), ["a", "b"])
 

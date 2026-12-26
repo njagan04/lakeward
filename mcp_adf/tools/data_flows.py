@@ -35,7 +35,7 @@ def get_data_flow_definition(
     """
     Full Mapping Data Flow definition (sources, sinks, transformation script). Pipeline
     definition tools only show that an activity references a data flow by name — this is
-    the only way to see (and diagnose `schema_drift`/`business_logic` failures inside) the
+    the only way to see (and diagnose schema drift or logic failures inside) the
     transformation graph itself. Feed the returned dict back into
     update_data_flow_definition (with edits applied) to apply a fix.
     """

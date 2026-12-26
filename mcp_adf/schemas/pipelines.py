@@ -209,8 +209,8 @@ TOOLS = [
                 },
                 "state_name": {
                     "type": "string",
-                    "description": "Optional name for the state being saved (what the pipeline looked like before "
-                    "this change). Defaults to a slug of change_summary if omitted.",
+                    "description": "Optional name for the state being saved. Defaults to a slug of "
+                    "change_summary if omitted.",
                 },
             },
             "required": ["pipeline_name", "definition", "reason", "change_summary"],

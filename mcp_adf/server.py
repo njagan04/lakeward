@@ -73,7 +73,7 @@ def _log_call_best_effort(*args, **kwargs) -> None:
     Audit logging must never affect the outcome the caller sees. If logging itself fails
     (disk error, a non-JSON-serializable value in `result`, etc.), that failure is swallowed
     here rather than propagating — otherwise a logging fault after a mutating call already
-    succeeded would raise back to the caller, making Claude believe the mutation failed and
+    succeeded would raise back to the caller, making the model believe the mutation failed and
     potentially retry an already-applied irreversible operation.
     """
     try:
