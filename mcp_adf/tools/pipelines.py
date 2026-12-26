@@ -291,6 +291,12 @@ def list_activity_runs(
                 "start": str(a.activity_run_start),
                 "end": str(a.activity_run_end),
                 "duration_in_ms": a.duration_in_ms,
+                # Azure gives a step that a resumed run skipped a status and timing of its own.
+                **(
+                    {"reused_from_earlier_run": True}
+                    if (a.additional_properties or {}).get("recoveryStatus") == "Skipped"
+                    else {}
+                ),
             }
             for a in activities
         ],
@@ -345,7 +351,13 @@ def get_pipeline_run_status(
     """Freshness check before executing an approved rerun."""
     client = _client(subscription_id)
     run = client.pipeline_runs.get(resource_group, factory_name, run_id)
-    return {"run_id": run_id, "status": run.status, "message": run.message}
+    return {
+        "run_id": run_id,
+        "pipeline_name": run.pipeline_name,
+        "status": run.status,
+        "message": run.message,
+        "parameters": run.parameters or {},
+    }
 
 
 def _run_row(r) -> dict:
@@ -544,13 +556,41 @@ def rerun_pipeline(
     resource_group: str,
     reason: str,
     parameters: dict | None = None,
+    run_id: str | None = None,
+    from_failed_activity: bool = False,
 ) -> dict:
-    """Triggers a new run of the pipeline, optionally with override parameters."""
+    """
+    Triggers a new run of the pipeline: a fresh one with `parameters`, or a repeat of `run_id`
+    with that run's own parameters, from the start or from where it failed (what ADF Studio's
+    Rerun does: both runs are grouped).
+    """
     client = _client(subscription_id)
+    if not run_id:
+        if from_failed_activity:
+            return {"error": "run_id_required", "message": "Pass the run_id of the failed run to continue."}
+        run = client.pipelines.create_run(resource_group, factory_name, pipeline_name, parameters=parameters or {})
+        return {"new_run_id": run.run_id, "reason": reason}
+    if parameters:  # Azure would silently ignore them
+        return {
+            "error": "parameters_with_run_id",
+            "message": "A repeat of run_id uses that run's own parameters. For other values, leave run_id out and "
+            "pass every parameter.",
+        }
+    original = client.pipeline_runs.get(resource_group, factory_name, run_id)
+    if original.pipeline_name.lower() != pipeline_name.lower():
+        return {"error": "run_of_another_pipeline", "run_id": run_id, "pipeline_name": original.pipeline_name}
     run = client.pipelines.create_run(
         resource_group,
         factory_name,
         pipeline_name,
-        parameters=parameters or {},
+        reference_pipeline_run_id=run_id,
+        is_recovery=True,
+        start_from_failure=from_failed_activity,
     )
-    return {"new_run_id": run.run_id, "reason": reason}
+    return {
+        "new_run_id": run.run_id,
+        "repeats_run_id": run_id,
+        "from_failed_activity": from_failed_activity,
+        "parameters": original.parameters or {},
+        "reason": reason,
+    }

@@ -68,7 +68,10 @@ generic phrase, since it's the only context the human sees at the moment of appr
 call a mutating tool experimentally, "to see what happens," or to explore what a resource
 looks like — that's what the read-only get_*/list_* tools are for.
 
-6. VERIFY after applying a fix (rerun, check status/error) — don't declare success just
+6. VERIFY after applying a fix (rerun, check status/error). To retry a failed run, pass its
+run_id to rerun_pipeline so it keeps the original parameters; without it they fall back to
+defaults and the run may process the wrong data. Add from_failed_activity=true to continue from
+the failed step, but repeat the whole run if the fix changes an earlier step or its data. Also — don't declare success just
 because the write succeeded, and don't treat this server's own get_*/list_* read-back as
 independent proof: it went through the same write path, so it can't catch a bug in that
 path. Prefer checking a real outcome (the pipeline run's actual status, the trigger's actual

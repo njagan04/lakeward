@@ -108,7 +108,13 @@ READS = {
     ),
     "get_pipeline_run_status": (
         {"run_id": "run-1"},
-        {"run_id": "run-1", "status": "Failed", "message": "copy failed"},
+        {
+            "run_id": "run-1",
+            "pipeline_name": "load",
+            "status": "Failed",
+            "message": "copy failed",
+            "parameters": {"day": "2026-12-24"},
+        },
     ),
     "get_pipeline_run_history": ({"pipeline_name": "load"}, {"runs": [RUN]}),
     "list_pipeline_runs": (
@@ -181,7 +187,11 @@ RUNS = {
         {"new_run_id": "new-run"},
         ("pipelines/load/createRun", {"day": "2026-12-26"}),
     ),
-    "cancel_pipeline_run": ({"run_id": "run-1"}, {"cancelled": True}, ("pipelineruns/run-1/cancel", None)),
+    "cancel_pipeline_run": (
+        {"run_id": "run-1"},
+        {"cancelled": True},
+        ("pipelineruns/run-1/cancel", {"isRecursive": "true"}),
+    ),
     "start_trigger": ({"trigger_name": "nightly"}, {"runtime_state": "Started"}, ("triggers/nightly/start", None)),
     "stop_trigger": ({"trigger_name": "nightly"}, {"runtime_state": "Stopped"}, ("triggers/nightly/stop", None)),
     "rerun_trigger_run": (
@@ -249,6 +259,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             "pipelineName": "load",
             "status": "Failed",
             "message": "copy failed",
+            "parameters": {"day": "2026-12-24"},
             "runStart": START,
             "runEnd": END,
             "invokedBy": {"name": "nightly", "invokedByType": "ScheduleTrigger"},
@@ -309,6 +320,36 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
                     result = await self.call(session, tool, {**TARGET, **arguments, "reason": "why"})
                     self.assertPart({**expected, "reason": "why"}, result)
                     self.assertEqual(self.azure.actions, [request])
+
+    async def test_a_failed_run_is_repeated_with_its_own_parameters(self):
+        self.fill()
+        load = {**TARGET, "pipeline_name": "load", "reason": "why"}
+        async with connect(server.server) as session:
+            for resume in (False, True):
+                self.azure.actions.clear()
+                arguments = {"run_id": "run-1", "from_failed_activity": resume}
+                result = await self.call(session, "rerun_pipeline", {**load, **arguments})
+                self.assertPart({"new_run_id": "new-run", "parameters": {"day": "2026-12-24"}}, result)
+                query = {
+                    "referencePipelineRunId": "run-1",
+                    "isRecovery": "true",
+                    "startFromFailure": str(resume).lower(),
+                }
+                self.assertEqual(self.azure.actions, [("pipelines/load/createRun", query)])
+
+            self.azure.actions.clear()
+            for arguments, error in (
+                ({"from_failed_activity": True}, "run_id_required"),
+                ({"run_id": "run-1", "parameters": {"day": "x"}}, "parameters_with_run_id"),
+                ({"run_id": "run-2"}, "run_of_another_pipeline"),
+            ):
+                result = await session.call_tool("rerun_pipeline", {**load, **arguments})
+                self.assertEqual((result.isError, json.loads(result.content[0].text)["error"]), (True, error))
+            self.assertEqual(self.azure.actions, [])
+
+            self.azure.activity_runs["run-1"][0]["recoveryStatus"] = "Skipped"
+            listed = await self.call(session, "list_activity_runs", {**TARGET, "run_id": "run-1"})
+            self.assertTrue(listed["activities"][0]["reused_from_earlier_run"])
 
     async def test_every_resource_type_goes_through_its_history(self):
         """The smoke test's own cycle: create, update, back, forward, rollback, delete, with the

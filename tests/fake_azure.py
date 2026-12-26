@@ -4,6 +4,7 @@ or etag fails here as it would against Azure. Knows one factory, and only what t
 import json
 import re
 import threading
+import urllib.parse
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -27,7 +28,9 @@ class FakeAzure:
             def handle_request(self):
                 size = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(size)) if size else None
-                status, reply = fake.answer(self.command, self.path.split("?")[0], body, self.headers)
+                path, _, query = self.path.partition("?")
+                query = {k: v for k, v in urllib.parse.parse_qsl(query) if k != "api-version"}
+                status, reply = fake.answer(self.command, path, body, self.headers, query)
                 data = json.dumps(reply).encode() if reply is not None else b""
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -55,7 +58,7 @@ class FakeAzure:
     def _resource(self, kind: str, name: str) -> dict:
         return {"name": name, "id": f"{_FACTORY}/{kind}/{name}", **self.resources[kind, name]}
 
-    def answer(self, method: str, path: str, body, headers) -> tuple[int, dict | None]:
+    def answer(self, method: str, path: str, body, headers, query: dict) -> tuple[int, dict | None]:
         if (method, path) == ("GET", _FACTORIES):
             return 200, {"value": [{"name": "f1x", "id": _FACTORY, "location": "test"}]}
         if not path.startswith(_FACTORY + "/"):
@@ -68,7 +71,7 @@ class FakeAzure:
         if method == "GET" and (m := re.fullmatch("pipelineruns/([^/]+)", path)):
             return 200, next(r for r in self.pipeline_runs if r["runId"] == m[1])
         if method == "POST":
-            return self._post(path, body)
+            return self._post(path, body, query)
         return _error(404, "UnknownPath")
 
     def _crud(self, method, kind, name, body, headers):
@@ -86,7 +89,7 @@ class FakeAzure:
             return 200, None
         return 200, self._resource(kind, name)
 
-    def _post(self, path, body):
+    def _post(self, path, body, query):
         if path == "queryPipelineRuns":
             return 200, _query(self.pipeline_runs, body, "PipelineName", "pipelineName")
         if path == "queryTriggerRuns":
@@ -95,7 +98,7 @@ class FakeAzure:
             return 200, {"value": self.activity_runs.get(m[1], [])}
         if m := re.fullmatch("integrationRuntimes/([^/]+)/getStatus", path):
             return 200, {"name": m[1], **self.resources["integrationRuntimes", m[1]]}
-        self.actions.append((path, body))
+        self.actions.append((path, query or body))
         if re.fullmatch("pipelines/[^/]+/createRun", path):
             return 200, {"runId": "new-run"}
         if m := re.fullmatch("triggers/([^/]+)/(start|stop)", path):

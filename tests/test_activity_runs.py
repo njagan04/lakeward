@@ -15,6 +15,7 @@ A1 = NS(
     activity_run_start="s",
     activity_run_end="e",
     duration_in_ms=5,
+    additional_properties=None,
     input={"q": 1},
     output={"rows": 0},
     error={},

@@ -118,7 +118,7 @@ Grant the identity the server runs as the smallest role that covers what you use
 | `get_trigger_run_history` | `querytriggerruns/action` |
 | `create_*`, `update_*_definition` | `<kind>/read`, `<kind>/write` |
 | `rollback_*`, `back_*`, `forward_*` | `<kind>/write`, and `<kind>/delete` when the target predates the resource |
-| `rerun_pipeline` · `cancel_pipeline_run` | `pipelines/createrun/action` · `pipelineruns/cancel/action` |
+| `rerun_pipeline` · `cancel_pipeline_run` | `pipelines/createrun/action`, `pipelineruns/read` · `pipelineruns/cancel/action` |
 | `start_trigger`, `stop_trigger` | `triggers/start/action`, `triggers/stop/action` |
 | `rerun_trigger_run`, `cancel_trigger_run` | `triggers/triggerruns/rerun/action`, `triggers/triggerruns/cancel/action` |
 | `start_integration_runtime` | `integrationruntimes/start/action` |
@@ -173,7 +173,7 @@ Create it with `az role definition create --role-definition @lakeward-adf-reader
 | `list_pipelines` | read-only | List all pipeline names in the factory. |
 | `get_pipeline_definition` | read-only | Activity graph (names/types/ExecutePipeline refs) only — no timeout/query/dataset detail. |
 | `get_pipeline_definition_raw` | read-only | Full definition — typeProperties, queries, dataset/linked-service refs, timeout/retry policy. The evidence tool for diagnosis, and the editable input to `update_pipeline_definition`. |
-| `get_pipeline_run_status` | read-only | Current status of one specific run (freshness check before rerun). |
+| `get_pipeline_run_status` | read-only | One run's current status and the parameters it ran with. Check it before a rerun. |
 | `get_pipeline_run_history` | read-only | Recent runs for **one** pipeline. |
 | `list_pipeline_runs` | read-only | Recent runs across **the whole factory** in a time window — matches ADF Studio's Monitor tab ("last 24 hours"). |
 | `get_activity_run_history` | read-only | Aggregated failure counts/last error code per activity across recent runs. |
@@ -182,7 +182,7 @@ Create it with `az role definition create --role-definition @lakeward-adf-reader
 | `get_activity_run_io` | read-only | Full resolved input/output payload for one specific activity run. |
 | `create_pipeline` | mutating | Create a brand-new pipeline; fails if the name already exists. |
 | `update_pipeline_definition` | mutating | Overwrite a pipeline's full definition to apply a fix. |
-| `rerun_pipeline` | mutating | Trigger a new run. |
+| `rerun_pipeline` | mutating | Repeat a failed run with its own parameters, from the start or from the failed activity, or start a fresh run with given parameters. |
 | `cancel_pipeline_run` | mutating | Cancel a running/hung run. |
 
 </details>

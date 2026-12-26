@@ -52,7 +52,7 @@ TOOLS = [
     ),
     Tool(
         name="list_activity_runs",
-        description="Every activity in one pipeline run: name, type, status, timing, activity_run_id. No input/output (use get_activity_run_io for one activity).",
+        description="Every activity in one pipeline run: name, type, status, timing, activity_run_id. reused_from_earlier_run marks steps a resumed run did not repeat. No input/output (use get_activity_run_io for one activity).",
         inputSchema={
             "type": "object",
             "properties": {
@@ -79,7 +79,7 @@ TOOLS = [
     ),
     Tool(
         name="get_pipeline_run_status",
-        description="Get current status of a specific pipeline run (used for freshness check before rerun).",
+        description="One pipeline run's current status, message and the parameters it ran with. Check it before a rerun.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -144,12 +144,25 @@ TOOLS = [
     ),
     Tool(
         name="rerun_pipeline",
-        description="Trigger a new run of a pipeline.",
+        description="Run a pipeline again. To retry a failed run pass its run_id: the new run gets the same parameters (otherwise they fall back to defaults, e.g. the wrong date). With from_failed_activity it continues from the failed activity instead of repeating the steps that succeeded. Without run_id: a fresh run with `parameters`.",
         inputSchema={
             "type": "object",
             "properties": {
                 "pipeline_name": {"type": "string"},
-                "parameters": {"type": "object"},
+                "parameters": {
+                    "type": "object",
+                    "description": "For a fresh run. Not together with run_id.",
+                },
+                "run_id": {
+                    "type": "string",
+                    "description": "The run to repeat with its own parameters. For a nested failure, the top run "
+                    "(get_activity_run_error's run_id).",
+                },
+                "from_failed_activity": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Continue run_id from where it failed.",
+                },
                 "reason": {
                     "type": "string",
                     "description": "Why this rerun is being triggered — shown to the user in the approval dialog.",
