@@ -1,6 +1,7 @@
 import asyncio
 import importlib
 import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -53,8 +54,10 @@ def _load_server(read_only: bool = False, allow_writes: bool = True):
 
 
 def _call(server, name, args, fake):
-    server._TOOL_MAP = {**server._TOOL_MAP, name: fake}
-    return asyncio.run(server.call_tool(name, args))
+    from mcp_adf.tools import TOOL_REGISTRY
+
+    with mock.patch.dict(TOOL_REGISTRY, {name: fake}):
+        return asyncio.run(server.call_tool(name, args))
 
 
 class ServerTest(unittest.TestCase):
@@ -63,6 +66,19 @@ class ServerTest(unittest.TestCase):
 
         self.assertEqual({t.name for t in schemas.TOOLS}, set(tools.TOOL_REGISTRY))
         self.assertIn("list_factories", tools.TOOL_REGISTRY)
+
+    def test_azure_is_imported_after_the_start_not_during_it(self):
+        # A new process, because this one has the Azure SDK loaded already.
+        code = (
+            "import asyncio, sys, threading; from mcp_adf import server\n"
+            "print(sorted(m for m in sys.modules if m.startswith(('azure', 'msal', 'mcp_adf.tools'))))\n"
+            "asyncio.run(server.list_tools())\n"
+            "[t.join() for t in threading.enumerate() if t is not threading.main_thread()]\n"
+            "print('mcp_adf.tools' in sys.modules and 'azure.identity' in sys.modules)"
+        )
+        root = Path(__file__).resolve().parent.parent
+        run = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, check=True)
+        self.assertEqual(run.stdout.split("\n")[:2], ["[]", "True"])
 
     def test_starts_with_no_configuration(self):
         self.assertEqual(len(_load_server()._TOOLS), 67)

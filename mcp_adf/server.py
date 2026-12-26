@@ -1,8 +1,10 @@
 import argparse
 import asyncio
+import importlib
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -11,8 +13,6 @@ from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, TextContent, Tool
 
 from mcp_adf import audit, schemas
-from mcp_adf import tools as adf_tools
-from mcp_adf.tools.factories import TargetError, resolve_target
 
 # Auth is the ambient Azure login (auth.get_credential). No tool takes credentials, so a
 # caller can't pass any: an unknown argument is rejected before the tool runs.
@@ -22,8 +22,6 @@ from mcp_adf.tools.factories import TargetError, resolve_target
 _INSTRUCTIONS = Path(__file__).with_name("instructions.md").read_text(encoding="utf-8")
 
 server = Server("adf", instructions=_INSTRUCTIONS)
-
-_TOOL_MAP = adf_tools.TOOL_REGISTRY
 
 
 def _env_flag(name: str) -> bool:
@@ -56,6 +54,11 @@ _select_tools(_read_only())
 
 @server.list_tools()
 async def list_tools() -> list[Tool]:
+    # The tools' code imports the Azure SDK, which would be over a third of the start. The
+    # client needs only the schemas to get going, so load the code behind this answer. A call
+    # that comes sooner waits for the same import; if it fails, that call reports the error.
+    if "mcp_adf.tools" not in sys.modules:
+        threading.Thread(target=importlib.import_module, args=("mcp_adf.tools",), daemon=True).start()
     return _TOOLS
 
 
@@ -84,8 +87,9 @@ def _caller() -> str | None:
 
 @server.call_tool()
 async def call_tool(name: str, arguments: dict) -> CallToolResult:
-    fn = _TOOL_MAP.get(name)
-    if fn is not None and name not in _ANNOTATIONS:
+    if name not in _ANNOTATED_TOOLS:
+        raise ValueError(f"Unknown tool: {name}")
+    if name not in _ANNOTATIONS:
         how = (
             "the server was started read-only (--read-only or ADF_MCP_READ_ONLY=1): the human "
             "must remove that setting and start it with --allow-writes"
@@ -94,8 +98,6 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
             "(or ADF_MCP_ALLOW_WRITES=1)"
         )
         raise ValueError(f"{name} changes the factory, and write tools are off: {how}.")
-    if fn is None:
-        raise ValueError(f"Unknown tool: {name}")
     loop = asyncio.get_running_loop()
     mutating = not _ANNOTATIONS[name].readOnlyHint
 
@@ -105,6 +107,11 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
         allowed = _ANNOTATED_TOOLS[name].inputSchema.get("properties", {})
         if unknown := sorted(set(arguments) - set(allowed)):
             return {"error": f"Unknown argument(s) for {name}: {', '.join(unknown)}"}
+        # Here, not at the top of the file: see list_tools.
+        from mcp_adf.tools import TOOL_REGISTRY
+        from mcp_adf.tools.factories import TargetError, resolve_target
+
+        fn = TOOL_REGISTRY[name]
         if name == "list_factories":
             return fn(subscription_id=arguments.get("subscription_id"))
         try:

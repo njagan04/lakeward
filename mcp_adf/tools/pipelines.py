@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 from azure.mgmt.datafactory import DataFactoryManagementClient
@@ -5,6 +6,10 @@ from azure.mgmt.datafactory.models import PipelineResource, RunFilterParameters,
 
 from mcp_adf.tools._shared import _all_runs, _client, _recent, _to_wire_dict
 from mcp_adf.tools._versioned import Kind, tools
+
+# Runs queried at once: fits the 10 connections the client keeps open, and stays gentle on ADF's
+# per-subscription query limit (the SDK waits and retries when throttled).
+_WORKERS = 8
 
 # Pipelines deserialize from the flat definition: wrapped in "properties", the SDK drops
 # each activity's "type".
@@ -141,8 +146,7 @@ def _resolve_nested_failure(
     if not failed_activities:
         return {"run_id": run_id, "execution_path": [], "leaf": None, "failed_branches": []}
 
-    branches: list[dict] = []
-    for activity in failed_activities:
+    def follow(activity) -> dict:
         step = {
             "pipeline_name": pipeline_name,
             "run_id": run_id,
@@ -169,11 +173,10 @@ def _resolve_nested_failure(
         else:
             branch = {"execution_path": [step], "leaf": _make_leaf(step)}
         branch["depth"] = len(branch["execution_path"])
-        branches.append(branch)
+        return branch
 
-    if not branches:
-        return {"run_id": run_id, "execution_path": [], "leaf": None, "failed_branches": []}
-
+    with ThreadPoolExecutor(_WORKERS) as pool:
+        branches = list(pool.map(follow, failed_activities))
     primary = branches[0]
     return {
         "run_id": run_id,
@@ -463,18 +466,21 @@ def get_activity_run_history(
     )
     failed_runs = [r for r in runs if r.status == "Failed"][:5]  # 5 most recent (runs are newest first)
 
-    # Per activity: how often it failed, and the error of its latest failure.
-    aggregated: dict[str, dict] = {}
-    for run in failed_runs:
-        if not run.run_id:
-            continue
+    def failed_activities(run_id: str) -> list:
         try:
-            failed_activities = _get_failed_activities_for_run(
-                client, resource_group, factory_name, run.run_id, window_start, window_end
+            return _get_failed_activities_for_run(
+                client, resource_group, factory_name, run_id, window_start, window_end
             )
         except Exception:
-            continue
-        for a in failed_activities:
+            return []
+
+    with ThreadPoolExecutor(_WORKERS) as pool:
+        per_run = list(pool.map(failed_activities, [r.run_id for r in failed_runs if r.run_id]))
+
+    # Per activity: how often it failed, and the error of its latest failure.
+    aggregated: dict[str, dict] = {}
+    for activities in per_run:
+        for a in activities:
             err = a.error or {}
             failed_at = str(a.activity_run_end or a.activity_run_start or "")
             entry = aggregated.setdefault(a.activity_name or "unknown", {"failure_count": 0, "last_failed_at": ""})

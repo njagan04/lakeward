@@ -4,6 +4,7 @@ import json
 import os
 import re
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from azure.core.exceptions import HttpResponseError
@@ -12,6 +13,10 @@ from mcp_adf.auth import get_credential
 from mcp_adf.tools._shared import _client
 
 _ARM = "https://management.azure.com"
+
+# Subscriptions searched at once. A login may have to fetch a token for each (the az CLI starts
+# a process every time), so this is kept small.
+_WORKERS = 8
 
 
 def _subscriptions() -> list[str]:
@@ -54,6 +59,13 @@ def _factories_in(subscription_id: str) -> list[dict]:
 def list_factories(subscription_id: str | None = None, **_) -> dict:
     """Every factory the login can see, in one subscription or across all of them."""
     factories, skipped = [], []
+
+    def look(sub: str) -> tuple[list[dict], list[dict]]:
+        try:
+            return _factories_in(sub), []
+        except HttpResponseError as exc:  # no access to one subscription must not hide the rest
+            return [], [{"subscription_id": sub, "error": exc.message}]
+
     subscriptions = [subscription_id] if subscription_id else _subscriptions()
     if not subscriptions:
         return {
@@ -61,11 +73,10 @@ def list_factories(subscription_id: str | None = None, **_) -> dict:
             "note": "This login sees no subscriptions. It probably has no Azure role yet, or only one on a single "
             "factory: then pass factory_name, subscription_id and resource_group.",
         }
-    for sub in subscriptions:
-        try:
-            factories += _factories_in(sub)
-        except HttpResponseError as exc:  # no access to one subscription must not hide the rest
-            skipped.append({"subscription_id": sub, "error": exc.message})
+    with ThreadPoolExecutor(_WORKERS) as pool:
+        for found, failed in pool.map(look, subscriptions):
+            factories += found
+            skipped += failed
     return {"factories": factories, **({"skipped_subscriptions": skipped} if skipped else {})}
 
 
@@ -84,19 +95,29 @@ def _locate(
     key = (factory_name.lower(), subscription_id, only)
     if key in _FOUND:
         return _FOUND[key]
-    subs = [subscription_id] if subscription_id else []
-    others = [] if only else [s for s in _subscriptions() if s not in subs]
-    for sub in subs + others:
+
+    def look(sub: str) -> tuple[str, str] | None:
         try:
             for f in _factories_in(sub):
                 if f["factory_name"].lower() == factory_name.lower():
-                    _FOUND[key] = (sub, f["resource_group"])
-                    return _FOUND[key]
+                    return sub, f["resource_group"]
         except HttpResponseError as exc:
             if errors is not None:
                 # The code only: Azure's message names the login's own ids.
                 errors.append(getattr(exc.error, "code", None) or type(exc).__name__)
-    return None
+        return None
+
+    found = look(subscription_id) if subscription_id else None
+    if not found and not only:
+        others = [s for s in _subscriptions() if s != subscription_id]
+        pool = ThreadPoolExecutor(_WORKERS)
+        try:  # map keeps the order, so the first subscription that has the factory wins
+            found = next(filter(None, pool.map(look, others)), None)
+        finally:  # a hit doesn't wait for slower subscriptions after it
+            pool.shutdown(wait=False, cancel_futures=True)
+    if found:
+        _FOUND[key] = found
+    return found
 
 
 class TargetError(ValueError):

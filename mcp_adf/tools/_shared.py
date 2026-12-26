@@ -1,7 +1,6 @@
-import copy
 import re
 from datetime import UTC, datetime, timedelta
-from functools import cache
+from functools import cache, lru_cache
 
 import azure.mgmt.datafactory.models as _adf_models
 from azure.core.exceptions import ResourceNotFoundError
@@ -122,6 +121,7 @@ def _reject_if_miscased(resource, resource_label: str) -> dict | None:
     }
 
 
+@cache
 def _to_snake_case(name: str) -> str:
     """camelCase/PascalCase -> snake_case (e.g. "dataFlow" -> "data_flow")."""
     s1 = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", name)
@@ -146,31 +146,36 @@ def _resolve_model_class(type_str: str):
     return getattr(_adf_models, type_str, None)
 
 
+@lru_cache(maxsize=1024)  # bounded: `value` comes from the caller's definition
+def _class_for_discriminator(base_cls, attr: str, value: str):
+    return type(base_cls.deserialize({attr: value}))
+
+
 def _resolve_concrete_class(base_cls, raw_item: dict):
     """
     Uses the SDK's own polymorphic deserializer to find which concrete subclass
     `raw_item` actually resolves to under `base_cls` (e.g. Activity -> ExecuteDataFlowActivity
     based on its "type" field), instead of hand-chasing `_subtype_map` discriminator chains
     ourselves — guaranteed consistent with what the real top-level deserialize() call does.
+    `_subtype_map` is read only for the discriminator's name: usually "type", but e.g.
+    "authenticationType" for a Web linked service. As in the SDK, the wire key wins and the
+    Python attribute name is the fallback.
 
-    Critical: `Model.deserialize()` MUTATES its input dict (msrest pops consumed keys,
-    including the discriminator "type" key, off the raw dict as it parses). This function
-    is called purely for classification — to inspect the raw definition BEFORE the real
-    write — but `raw_item` is a piece of the caller's actual definition dict, the SAME
-    object that then gets fed to the real `Model.deserialize()` call a few lines later in
-    each tool function. Without the deepcopy below, this speculative call would strip
-    "type" from that shared object first, causing the REAL deserialize to lose the
-    discriminator too and silently fall back to the base (wrong) class — turning this
-    validator from a safety check into the very bug it exists to catch. Confirmed live:
-    this exact mutation wiped a real data flow's sources/sinks/script in the adf-mcp-test
-    factory before this fix (recovered via direct SDK write, not through this codepath).
+    Critical: never pass `raw_item` itself to `Model.deserialize()`, which MUTATES its input
+    (msrest pops the discriminator off the raw dict as it parses). `raw_item` is a piece of
+    the caller's definition, the SAME object the real `Model.deserialize()` gets a few lines
+    later: without its "type", that call silently falls back to the base (wrong) class. That
+    exact mutation once wiped a real data flow's sources/sinks/script. Only the discriminator
+    is needed to classify, so the SDK is given a new dict holding just that.
     """
-    try:
-        return type(base_cls.deserialize(copy.deepcopy(raw_item)))
-    except Exception:
-        return base_cls
+    for attr in getattr(base_cls, "_subtype_map", {}):
+        value = raw_item.get(base_cls._attribute_map[attr]["key"]) or raw_item.get(attr)
+        if isinstance(value, str):
+            return _class_for_discriminator(base_cls, attr, value)
+    return base_cls
 
 
+@cache
 def _expected_keys(model_cls) -> tuple[dict, dict]:
     """
     Returns (flattened, plain) for a model class's _attribute_map:
