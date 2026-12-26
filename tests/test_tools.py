@@ -380,6 +380,40 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
                     for bad in ({"status": "failed"}, {"limit": 0}, {"limit": 5000}):
                         self.assertTrue((await session.call_tool(tool, {**TARGET, **arguments, **bad})).isError, bad)
 
+    async def test_diagnosis_looks_from_the_start_of_the_run(self):
+        self.fill()
+        self.azure.pipeline_runs[0]["runStart"] = "2026-12-26T06:00:00+00:00"  # failed hours before the run ended
+        async with connect(server.server) as session:
+            arguments = {**TARGET, "pipeline_name": "load", "event_timestamp": END}
+            await self.call(session, "get_activity_run_error", arguments)
+        self.assertTrue(self.azure.last_query["lastUpdatedAfter"].startswith("2026-12-26T06:00:00"))
+
+    async def test_undo_after_an_undo_and_a_new_change(self):
+        """back restores what the last change replaced, not the line above it in the history."""
+        load = {"resource_type": "pipeline", "name": "load", "reason": "why"}
+        async with connect(server.server) as session:
+
+            async def save(tool, text, **extra):
+                export = {"name": "load", "properties": {**PIPELINE, "description": text}}  # as ADF Studio exports it
+                arguments = {**TARGET, "pipeline_name": "load", "definition": export, "reason": "why", **extra}
+                await self.call(session, tool, arguments)
+
+            async def moved(tool, expected):
+                await self.call(session, tool, {**TARGET, **load})
+                self.assertEqual(self.azure.resources["pipelines", "load"]["properties"]["description"], expected)
+
+            await save("create_pipeline", "A")
+            await save("update_pipeline_definition", "B", change_summary="b")
+            await moved("back_definition", "A")
+            await save("update_pipeline_definition", "C", change_summary="c")
+            await moved("back_definition", "A")
+            await moved("forward_definition", "C")
+            # The same when the change after the undo was made in ADF Studio.
+            await moved("back_definition", "A")
+            self.azure.resources["pipelines", "load"]["properties"]["description"] = "studio"
+            await moved("back_definition", "A")
+            await moved("forward_definition", "studio")
+
     async def test_a_self_hosted_runtime_shows_its_machines(self):
         self.fill()
         async with connect(server.server) as session:

@@ -76,6 +76,11 @@ def _one_at_a_time(change):
     return locked
 
 
+def _unwrapped(definition: dict) -> dict:
+    """An ADF Studio / ARM export wraps the definition in {"name": ..., "properties": {...}}."""
+    return definition.get("properties", definition)
+
+
 @_one_at_a_time
 def create(
     kind: Kind,
@@ -91,8 +96,7 @@ def create(
     if kind.read(*target) is not None:
         return {"error": f"{kind.noun}_already_exists", kind.arg: name}
     _snapshot_dir(kind.key, factory_name, name)  # a name history can't store is refused before Azure is touched
-    # An ADF Studio / ARM export wraps the definition in {"name": ..., "properties": {...}}.
-    error, created = kind.write(*target, definition.get("properties", definition))
+    error, created = kind.write(*target, _unwrapped(definition))
     if error:
         return error
     # Recorded only once the create succeeded, so a refused create leaves no history.
@@ -141,7 +145,7 @@ def update(
     if current is None:
         return {"error": f"{kind.noun}_not_found", kind.arg: name}
     _ensure_baseline(kind.key, factory_name, name, current, reason)
-    error, updated = kind.write(*target, definition)
+    error, updated = kind.write(*target, _unwrapped(definition))
     if error:
         return error
     saved = _push_snapshot(

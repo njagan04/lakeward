@@ -123,14 +123,13 @@ def _push_snapshot(
     this point" (definition=None, no blob) — moving to it means delete, not restore.
     """
     index_path = _index_path(kind, factory_name, resource_name)
-    if index_path.exists():
-        with index_path.open("r", encoding="utf-8") as f:
-            sequence = sum(1 for _ in f) + 1
-    else:
-        sequence = 1
+    entries = _list_snapshots(kind, factory_name, resource_name)
+    sequence = len(entries) + 1
     digest = _write_blob(kind, factory_name, resource_name, definition)
     entry = {
         "sequence": sequence,
+        # The state this one replaced: after a step back, not the line above it in the index.
+        "parent": _read_cursor(kind, factory_name, resource_name, entries) if entries else None,
         "state_name": state_name or _slugify(change_summary or reason),
         "action": action,
         "timestamp": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC"),
@@ -211,11 +210,17 @@ def _find_snapshot(kind: str, factory_name: str, resource_name: str, state_name:
     return None
 
 
+def _parent(entry: dict) -> int | None:
+    """Sequence of the state this one replaced. History from before parents were recorded
+    (v0.1.0) counts as one straight line."""
+    return entry.get("parent", entry["sequence"] - 1)
+
+
 def _step_snapshot(kind: str, factory_name: str, resource_name: str, direction: str) -> dict:
     """
-    Moves the resource's cursor one step through its existing history — like
-    `git checkout HEAD~1` / `git checkout HEAD@{1}` — without appending anything to the
-    index. `direction` is "back" or "forward". Returns either {"error": ...} or the full
+    Finds the state one step through the existing history, without appending anything to the
+    index. "back" is the state the current one replaced; "forward" is the newest state that
+    replaced the current one. So after A, B, back, C: back goes to A, not to B. Returns either {"error": ...} or the full
     snapshot entry (incl. `definition`) the caller should now apply to the live resource.
     Callers must call _write_cursor(..., entry["sequence"]) themselves once they've
     actually applied the change (so a no-op preview never moves the cursor).
@@ -223,15 +228,15 @@ def _step_snapshot(kind: str, factory_name: str, resource_name: str, direction: 
     entries = _list_snapshots(kind, factory_name, resource_name)
     if not entries:
         return {"error": "no_history"}
-    seqs = [e["sequence"] for e in entries]
     cursor = _read_cursor(kind, factory_name, resource_name, entries)
-    idx = seqs.index(cursor) if cursor in seqs else len(seqs) - 1
-    new_idx = idx - 1 if direction == "back" else idx + 1
-    if new_idx < 0:
-        return {"error": "no_earlier_state_available"}
-    if new_idx >= len(entries):
-        return {"error": "no_later_state_available"}
-    target = entries[new_idx]
+    current = next((e for e in entries if e["sequence"] == cursor), entries[-1])
+    if direction == "back":
+        found = [e for e in entries if e["sequence"] == _parent(current)]
+    else:
+        found = [e for e in entries if _parent(e) == current["sequence"]]
+    if not found:
+        return {"error": f"no_{'earlier' if direction == 'back' else 'later'}_state_available"}
+    target = found[-1]
     return {**target, "definition": _read_blob(kind, factory_name, resource_name, target["hash"])}
 
 

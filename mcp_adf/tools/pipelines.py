@@ -240,14 +240,17 @@ def get_activity_run_error(
     if not failed_runs:
         return {"error": "no_failed_run_found"}
 
-    master_run_id: str | None = _run_at(failed_runs, ts).run_id
-    if not master_run_id:
+    run = _run_at(failed_runs, ts)
+    if not run.run_id:
         return {"error": "run_id_unavailable"}
+    # The step that failed may have ended long before the run did, while other steps went on.
+    if run.run_start is not None:
+        window_start = min(window_start, _as_utc(run.run_start))
     return _resolve_nested_failure(
         client,
         resource_group,
         factory_name,
-        master_run_id,
+        run.run_id,
         pipeline_name,
         window_start,
         window_end,

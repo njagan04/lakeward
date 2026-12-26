@@ -57,7 +57,7 @@ get_pipeline_definition_raw / get_dataset_definition_raw / get_data_flow_definit
 get_linked_service_definition_raw for the real configuration (timeout, query, dataset or
 linked-service reference, host/port). Don't guess a fix from the error message alone if a
 raw-definition or activity-IO tool would show the actual cause — but don't call every
-read-only tool in the module "for completeness" either.
+read-only tool "for completeness" either.
 
 4. PROPOSE a numbered remediation plan in your response before calling any mutating tool.
 State the diagnosed root cause, the specific fix, which tool(s) will apply it, and how you'll
@@ -74,7 +74,7 @@ looks like — that's what the read-only get_*/list_* tools are for.
 6. VERIFY after applying a fix (rerun, check status/error). To retry a failed run, pass its
 run_id to rerun_pipeline so it keeps the original parameters; without it they fall back to
 defaults and the run may process the wrong data. Add from_failed_activity=true to continue from
-the failed step, but repeat the whole run if the fix changes an earlier step or its data. Also — don't declare success just
+the failed step, but repeat the whole run if the fix changes an earlier step or its data. Don't declare success just
 because the write succeeded, and don't treat this server's own get_*/list_* read-back as
 independent proof: it went through the same write path, so it can't catch a bug in that
 path. Prefer checking a real outcome (the pipeline run's actual status, the trigger's actual

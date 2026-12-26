@@ -93,6 +93,7 @@ class FakeAzure:
         return 200, self._resource(kind, name)
 
     def _post(self, path, body, query):
+        self.last_query = body
         if path == "queryPipelineRuns":
             return 200, _query(self.pipeline_runs, body, PipelineName="pipelineName")
         if path == "queryTriggerRuns":
