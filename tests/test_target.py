@@ -3,6 +3,8 @@
 import unittest
 from unittest import mock
 
+from azure.core.exceptions import HttpResponseError, ODataV4Format
+
 from mcp_adf.tools import factories
 
 S1 = "00000000-0000-0000-0000-000000000001"
@@ -48,6 +50,24 @@ class TargetTest(unittest.TestCase):
     def test_explicit_subscription_is_searched_alone(self):
         with self.assertRaisesRegex(factories.TargetError, S1):
             factories.resolve_target({"factory_name": "sales-two", "subscription_id": S1})
+
+    def test_a_subscription_azure_refuses_is_not_reported_as_not_found(self):
+        def refuse(sub):
+            exc = HttpResponseError("The client 'my-object-id' may not do this")
+            exc.error = ODataV4Format({"code": "AuthorizationFailed", "message": exc.message})
+            raise exc
+
+        with mock.patch.object(factories, "_factories_in", refuse):
+            for call in ({}, {"subscription_id": S1}):
+                with self.assertRaises(factories.TargetError) as caught:
+                    factories.resolve_target({"factory_name": "sales-one", **call})
+                self.assertIn("AuthorizationFailed", str(caught.exception))
+                self.assertNotIn("not found", str(caught.exception))
+                self.assertNotIn("my-object-id", str(caught.exception))
+
+    def test_a_login_without_subscriptions_is_told_so(self):
+        with mock.patch.object(factories, "_subscriptions", lambda: []):
+            self.assertIn("no subscriptions", factories.list_factories()["note"])
 
 
 class ClientReuseTest(unittest.TestCase):

@@ -53,7 +53,14 @@ def _factories_in(subscription_id: str) -> list[dict]:
 def list_factories(subscription_id: str | None = None, **_) -> dict:
     """Every factory the login can see, in one subscription or across all of them."""
     factories, skipped = [], []
-    for sub in [subscription_id] if subscription_id else _subscriptions():
+    subscriptions = [subscription_id] if subscription_id else _subscriptions()
+    if not subscriptions:
+        return {
+            "factories": [],
+            "note": "This login sees no subscriptions. It probably has no Azure role yet, or only one on a single "
+            "factory: then pass factory_name, subscription_id and resource_group.",
+        }
+    for sub in subscriptions:
         try:
             factories += _factories_in(sub)
         except HttpResponseError as exc:  # no access to one subscription must not hide the rest
@@ -67,9 +74,12 @@ def list_factories(subscription_id: str | None = None, **_) -> dict:
 _FOUND: dict[tuple[str, str | None, bool], tuple[str, str]] = {}
 
 
-def _locate(factory_name: str, subscription_id: str | None, *, only: bool = False) -> tuple[str, str] | None:
+def _locate(
+    factory_name: str, subscription_id: str | None, *, only: bool = False, errors: list[str] | None = None
+) -> tuple[str, str] | None:
     """(subscription_id, resource_group) of a factory. Looks in `subscription_id` first, then
-    in every other subscription the login can see, unless `only` is set."""
+    in every other subscription the login can see, unless `only` is set. Why a subscription
+    could not be searched is added to `errors`."""
     key = (factory_name.lower(), subscription_id, only)
     if key in _FOUND:
         return _FOUND[key]
@@ -81,8 +91,10 @@ def _locate(factory_name: str, subscription_id: str | None, *, only: bool = Fals
                 if f["factory_name"].lower() == factory_name.lower():
                     _FOUND[key] = (sub, f["resource_group"])
                     return _FOUND[key]
-        except HttpResponseError:
-            continue
+        except HttpResponseError as exc:
+            if errors is not None:
+                # The code only: Azure's message names the login's own ids.
+                errors.append(getattr(exc.error, "code", None) or type(exc).__name__)
     return None
 
 
@@ -127,9 +139,17 @@ def resolve_target(arguments: dict) -> dict:
         # is just where the search starts, even when the call names the resource group: the
         # factory's own subscription wins. An explicit subscription is searched alone. Found
         # factories are remembered, so this costs ARM calls only the first time.
-        found = _locate(factory, sub, only=bool(explicit_sub))
+        errors: list[str] = []
+        found = _locate(factory, sub, only=bool(explicit_sub), errors=errors)
         if not found:
             where = f"subscription {explicit_sub}" if explicit_sub else "any subscription this login can see"
+            if errors:  # "not found" would be wrong: Azure refused to say
+                raise TargetError(
+                    f"Can't tell whether factory '{factory}' exists: {len(errors)} subscription(s) could not be "
+                    "searched. The login probably lacks a role there (Reader to diagnose, Data Factory Contributor "
+                    "to change). With a role on the factory only, pass both subscription_id and resource_group. "
+                    f"Azure said: {errors[0]}"
+                )
             raise TargetError(f"Factory '{factory}' not found in {where}. Call list_factories.")
         sub, rg = explicit_sub or found[0], rg or found[1]
     return _validated({"subscription_id": sub, "resource_group": rg, "factory_name": factory})

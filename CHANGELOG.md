@@ -2,6 +2,11 @@
 
 Notable changes to Lakeward, newest first. Versions follow [semantic versioning](https://semver.org/); the format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Fixed
+- A factory is no longer reported as "not found" when Azure refused the search: the message says so and names the role that is probably missing. `list_factories` explains an empty list when the login sees no subscriptions.
+
 ## [0.1.1] - 2026-12-25
 
 ### Added
