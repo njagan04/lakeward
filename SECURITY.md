@@ -56,7 +56,7 @@ Please don't include real credentials or a customer's data in a report. Tell us 
 
 ## Supported versions
 
-Only the latest commit on the default branch (`dev`) and the latest release receive security fixes.
+Only the latest release (`main`) and the latest commit on `dev` receive security fixes.
 
 ## Checking a download
 

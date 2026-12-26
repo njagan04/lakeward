@@ -24,10 +24,10 @@ v0.1.1 was tagged but never published, so this release has its changes too.
 - A `lakeward <platform>` command (`lakeward adf`), the form MCP registries use. `lakeward-adf` stays.
 - Listing in the official MCP Registry as `io.github.njagan04/lakeward-adf`, published by the release workflow.
 - One-click install in VS Code.
-- Each GitHub release has the package files and their signature, so you can check that a download was built by this repository ([how](https://github.com/njagan04/lakeward/blob/dev/SECURITY.md#checking-a-download)).
+- Each GitHub release has the package files and their signature, so you can check that a download was built by this repository ([how](https://github.com/njagan04/lakeward/blob/main/SECURITY.md#checking-a-download)).
 
 ### Security
-- Security reports get a first reply within 7 days ([policy](https://github.com/njagan04/lakeward/blob/dev/SECURITY.md#reporting-a-vulnerability)).
+- Security reports get a first reply within 7 days ([policy](https://github.com/njagan04/lakeward/blob/main/SECURITY.md#reporting-a-vulnerability)).
 - Changes to the same resource now wait for each other. Made at the same time (several HTTP callers, or parallel tool calls), they could leave the history pointing at the wrong version, so an undo restored the wrong one.
 - The audit log records write attempts on a read-only server.
 - Needs `mcp` 1.30 or later.

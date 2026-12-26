@@ -11,7 +11,7 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-Keep pull requests small and focused, with a clear commit message saying what changed and why.
+Open pull requests against `dev`, not `main`: `main` holds what is released. Keep them small and focused, with a clear commit message saying what changed and why.
 
 ## The server contract
 
@@ -23,7 +23,7 @@ Every platform server in this repository (Azure Data Factory today; Databricks, 
 | Ambient login | Authenticate with the platform SDK's own credential chain: Azure `DefaultAzureCredential` (ADF, Synapse, Fabric), Databricks unified auth (`~/.databrickscfg`, `DATABRICKS_*`), dbt's standard tokens and profiles. No custom credential variables. Credentials are never tool arguments. |
 | Per-call target, with discovery | Every tool takes the platform's target as optional arguments (ADF: `factory_name`; Databricks, Fabric, Synapse: workspace). Each server ships a read-only `list_<targets>` discovery tool. Environment variables may set defaults, never requirements. |
 | Read-only by default | Mutating tools are hidden and rejected unless the server is started with `--allow-writes` or `<PLATFORM>_MCP_ALLOW_WRITES=1`. `--read-only` / `<PLATFORM>_MCP_READ_ONLY=1` forces read-only and wins over both. |
-| Safe writes | Mutating tools require a `reason`, carry MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`), snapshot the current definition before changing it, and offer `back_*`, `forward_*` and `rollback_*`. |
+| Safe writes | Mutating tools require a `reason`, carry MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`), snapshot the current definition before changing it, and offer undo, redo and rollback. |
 | Transports | stdio by default. `--transport http` serves Streamable HTTP for self-hosting: one service identity per deployment, bearer token required, loopback unless `--behind-tls-proxy`, `Host`/`Origin` allow-list. |
 | Audit | One JSON line per tool call under `<PLATFORM>_MCP_HOME` (default `~/.lakeward/<platform>`), never including credentials. |
 | Instructions | Each server ships an `instructions.md`, sent to the client on connect: pick the target, diagnose, propose, approve, apply, verify, undo. |
