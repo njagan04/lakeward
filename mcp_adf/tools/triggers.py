@@ -1,6 +1,6 @@
 from azure.mgmt.datafactory.models import RunQueryFilter, TriggerResource
 
-from mcp_adf.tools._shared import _client, _all_runs, _recent
+from mcp_adf.tools._shared import _all_runs, _client, _recent
 from mcp_adf.tools._versioned import Kind, tools
 
 

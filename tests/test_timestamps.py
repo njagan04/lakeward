@@ -1,14 +1,14 @@
 """Event timestamps are converted to UTC, and the failed run behind an event is the one asked about."""
 
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as NS
 from unittest import mock
 
 from mcp_adf.tools import pipelines
 from mcp_adf.tools.pipelines import _to_utc
 
-UTC_0430 = datetime(2026, 12, 1, 4, 30, tzinfo=timezone.utc)
+UTC_0430 = datetime(2026, 12, 1, 4, 30, tzinfo=UTC)
 
 
 class TimestampTest(unittest.TestCase):
@@ -20,7 +20,7 @@ class TimestampTest(unittest.TestCase):
         self.assertEqual(_to_utc("2026-12-01T04:30:00"), UTC_0430)
 
 
-T = datetime(2026, 12, 1, 4, 30, tzinfo=timezone.utc)  # the failure event, 10:00 IST
+T = datetime(2026, 12, 1, 4, 30, tzinfo=UTC)  # the failure event, 10:00 IST
 MIN = timedelta(minutes=1)
 
 

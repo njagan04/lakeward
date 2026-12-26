@@ -6,8 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import mock
 
-from mcp_adf.tools import _versioned, _checkpoints as cp
-from mcp_adf.tools import triggers
+from mcp_adf.tools import _checkpoints as cp
+from mcp_adf.tools import _versioned, triggers
 
 DEFINITION = {
     "type": "ScheduleTrigger",

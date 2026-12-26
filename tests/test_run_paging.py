@@ -41,13 +41,9 @@ class RunPagingTest(unittest.TestCase):
             )
 
     def test_trigger_history_filters_on_the_server_and_pages(self):
-        run = lambda name: NS(
-            trigger_run_id="id",
-            trigger_name=name,
-            status="Failed",  # noqa: E731
-            message="",
-            trigger_run_timestamp="t",
-        )
+        def run(name):
+            return NS(trigger_run_id="id", trigger_name=name, status="Failed", message="", trigger_run_timestamp="t")
+
         query, calls = pages([run("nightly")], [run("nightly")])
         client = mock.Mock()
         client.trigger_runs.query_by_factory.side_effect = lambda rg, f, p: query(p)

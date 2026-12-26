@@ -1,12 +1,11 @@
 import copy
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import cache
 
-from azure.core.exceptions import ResourceNotFoundError
-
-from azure.mgmt.datafactory import DataFactoryManagementClient
 import azure.mgmt.datafactory.models as _adf_models
+from azure.core.exceptions import ResourceNotFoundError
+from azure.mgmt.datafactory import DataFactoryManagementClient
 from azure.mgmt.datafactory.models import RunFilterParameters, RunQueryOrderBy
 
 from mcp_adf.auth import get_credential
@@ -352,7 +351,7 @@ def _all_runs(query, run_filter, order_field: str) -> list:
 
 def _recent(days: float = 0, hours: float = 0, **filters) -> RunFilterParameters:
     """Run-query filter for the window that ends now and reaches back `days` + `hours`."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return RunFilterParameters(
         last_updated_after=now - timedelta(days=days, hours=hours), last_updated_before=now, **filters
     )

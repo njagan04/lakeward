@@ -1,9 +1,9 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from azure.mgmt.datafactory import DataFactoryManagementClient
 from azure.mgmt.datafactory.models import PipelineResource, RunFilterParameters, RunQueryFilter
 
-from mcp_adf.tools._shared import _client, _to_wire_dict, _all_runs, _recent
+from mcp_adf.tools._shared import _all_runs, _client, _recent, _to_wire_dict
 from mcp_adf.tools._versioned import Kind, tools
 
 # Pipelines deserialize from the flat definition: wrapped in "properties", the SDK drops
@@ -187,11 +187,11 @@ def _resolve_nested_failure(
 def _to_utc(timestamp: str) -> datetime:
     """ISO timestamp as UTC: an offset (+05:30, Z) is converted; no offset means UTC."""
     ts = datetime.fromisoformat(timestamp)
-    return ts.astimezone(timezone.utc) if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+    return ts.astimezone(UTC) if ts.tzinfo else ts.replace(tzinfo=UTC)
 
 
 def _as_utc(moment: datetime | None) -> datetime | None:
-    return moment.replace(tzinfo=timezone.utc) if moment is not None and moment.tzinfo is None else moment
+    return moment.replace(tzinfo=UTC) if moment is not None and moment.tzinfo is None else moment
 
 
 def _run_at(failed_runs: list, ts: datetime):
@@ -449,7 +449,7 @@ def get_activity_run_history(
       }
     """
     client = _client(subscription_id)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     window_start = now - timedelta(days=days)
     window_end = now
 
