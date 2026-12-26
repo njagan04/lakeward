@@ -5,7 +5,7 @@ from azure.mgmt.datafactory import DataFactoryManagementClient
 from azure.mgmt.datafactory.models import PipelineResource, RunFilterParameters, RunQueryFilter
 
 from mcp_adf.tools._checkpoints import _ensure_baseline, _record_drift, _find_snapshot, _list_snapshots, _navigate, _push_snapshot
-from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict, _live, _all_runs
+from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict, _live, _all_runs, _recent
 
 
 def list_pipelines(
@@ -146,22 +146,23 @@ def _follow_single_chain(
     return {"execution_path": execution_path, "leaf": _make_leaf(leaf_step)}
 
 
+def _err_field(err, key: str, attr: str) -> str | None:
+    """A field of an activity error, which ADF returns as a dict or as an SDK object."""
+    return err.get(key) if isinstance(err, dict) else getattr(err, attr, None)
+
+
 def _make_leaf(step: dict) -> dict:
     err = step.get("error") or {}
-
-    def _err_field(key: str, attr: str) -> str | None:
-        return err.get(key) if isinstance(err, dict) else getattr(err, attr, None)
-
     return {
         "pipeline_name": step["pipeline_name"],
         "run_id": step["run_id"],
         "activity_name": step["activity_name"],
         "activity_type": step["activity_type"],
         "activity_run_id": step.get("activity_run_id"),
-        "error_code": _err_field("errorCode", "error_code"),
-        "failure_type": _err_field("failureType", "failure_type"),
-        "error_source": _err_field("target", "target"),
-        "message": _err_field("message", "message"),
+        "error_code": _err_field(err, "errorCode", "error_code"),
+        "failure_type": _err_field(err, "failureType", "failure_type"),
+        "error_source": _err_field(err, "target", "target"),
+        "message": _err_field(err, "message", "message"),
     }
 
 
@@ -233,6 +234,26 @@ def _to_utc(timestamp: str) -> datetime:
     return ts.astimezone(timezone.utc) if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
 
 
+def _as_utc(moment: datetime | None) -> datetime | None:
+    return moment.replace(tzinfo=timezone.utc) if moment is not None and moment.tzinfo is None else moment
+
+
+def _run_at(failed_runs: list, ts: datetime):
+    """
+    The failed run behind a failure event at `ts`. A failed run ends when it fails, so it's the
+    run whose end is closest to the event (on a tie, the one that ended first). Runs without an
+    end time fall back to the latest one that started at or before the event, then to the
+    newest. An automatic retry that starts after the event is never mistaken for the failure.
+    """
+    ended = [r for r in failed_runs if r.run_end is not None]
+    if ended:
+        return min(ended, key=lambda r: (abs(_as_utc(r.run_end) - ts), _as_utc(r.run_end) > ts))
+    started = [r for r in failed_runs if r.run_start is not None and _as_utc(r.run_start) <= ts]
+    if started:
+        return max(started, key=lambda r: _as_utc(r.run_start))
+    return failed_runs[0]
+
+
 def get_activity_run_error(
     pipeline_name: str, factory_name: str, event_timestamp: str,
     subscription_id: str, resource_group: str,
@@ -261,12 +282,20 @@ def get_activity_run_error(
     if not failed_runs:
         return {"error": "no_failed_run_found"}
 
-    master_run_id: str | None = failed_runs[0].run_id
+    master_run_id: str | None = _run_at(failed_runs, ts).run_id
     if not master_run_id:
         return {"error": "run_id_unavailable"}
     return _resolve_nested_failure(
         client, resource_group, factory_name, master_run_id, pipeline_name,
         window_start, window_end,
+    )
+
+
+def _activity_runs(client, resource_group: str, factory_name: str, run_id: str, days: float) -> list:
+    """Every activity run of one pipeline run updated in the last `days` days, newest first."""
+    return _all_runs(
+        lambda p: client.activity_runs.query_by_pipeline_run(resource_group, factory_name, run_id, p),
+        _recent(days=days), "ActivityRunStart",
     )
 
 
@@ -284,15 +313,7 @@ def list_activity_runs(
     input/output for just the activities that matter.
     """
     client = _client(subscription_id)
-    now = datetime.now(timezone.utc)
-    activity_filter = RunFilterParameters(
-        last_updated_after=now - timedelta(days=days),
-        last_updated_before=now,
-    )
-    activities = _all_runs(
-        lambda p: client.activity_runs.query_by_pipeline_run(resource_group, factory_name, run_id, p),
-        activity_filter, "ActivityRunStart",
-    )
+    activities = _activity_runs(client, resource_group, factory_name, run_id, days)
     return {
         "run_id": run_id,
         "activities": [
@@ -331,15 +352,7 @@ def get_activity_run_io(
     leaf/execution_path, so this is a natural follow-up call, not a fresh lookup.
     """
     client = _client(subscription_id)
-    now = datetime.now(timezone.utc)
-    activity_filter = RunFilterParameters(
-        last_updated_after=now - timedelta(days=days),
-        last_updated_before=now,
-    )
-    activities = _all_runs(
-        lambda p: client.activity_runs.query_by_pipeline_run(resource_group, factory_name, run_id, p),
-        activity_filter, "ActivityRunStart",
-    )
+    activities = _activity_runs(client, resource_group, factory_name, run_id, days)
     for a in activities:
         if a.activity_run_id == activity_run_id:
             return {
@@ -364,6 +377,18 @@ def get_pipeline_run_status(
     return {"run_id": run_id, "status": run.status, "message": run.message}
 
 
+def _run_row(r) -> dict:
+    """One pipeline run as the run-history tools return it."""
+    by = r.invoked_by
+    return {
+        "run_id": r.run_id,
+        "status": r.status,
+        "start": str(r.run_start),
+        "end": str(r.run_end),
+        "triggered_by": {"name": getattr(by, "name", None), "type": getattr(by, "invoked_by_type", None)} if by else None,
+    }
+
+
 def get_pipeline_run_history(
     pipeline_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
@@ -371,25 +396,12 @@ def get_pipeline_run_history(
 ) -> dict:
     """Evidence loop — recent run patterns for a pipeline."""
     client = _client(subscription_id)
-    now = datetime.now(timezone.utc)
-    run_filter = RunFilterParameters(
-        last_updated_after=now - timedelta(days=days),
-        last_updated_before=now,
-        filters=[RunQueryFilter(operand="PipelineName", operator="Equals", values=[pipeline_name])],
-    )
+    run_filter = _recent(days=days, filters=[RunQueryFilter(operand="PipelineName", operator="Equals",
+                                                            values=[pipeline_name])])
     runs = _all_runs(lambda p: client.pipeline_runs.query_by_factory(resource_group, factory_name, p), run_filter, "RunStart")
     return {
         "runs": [
-            {
-                "run_id": r.run_id,
-                "status": r.status,
-                "start": str(r.run_start),
-                "end": str(r.run_end),
-                "triggered_by": {
-                    "name": getattr(r.invoked_by, "name", None),
-                    "type": getattr(r.invoked_by, "invoked_by_type", None),
-                } if r.invoked_by else None,
-            }
+            _run_row(r)
             for r in runs
         ]
     }
@@ -402,25 +414,11 @@ def list_pipeline_runs(
 ) -> dict:
     """Factory-wide run sweep — every pipeline's runs in the window, like ADF Studio's Monitor tab."""
     client = _client(subscription_id)
-    now = datetime.now(timezone.utc)
-    run_filter = RunFilterParameters(
-        last_updated_after=now - timedelta(hours=hours),
-        last_updated_before=now,
-    )
+    run_filter = _recent(hours=hours)
     runs = _all_runs(lambda p: client.pipeline_runs.query_by_factory(resource_group, factory_name, p), run_filter, "RunStart")
     return {
         "runs": [
-            {
-                "pipeline_name": r.pipeline_name,
-                "run_id": r.run_id,
-                "status": r.status,
-                "start": str(r.run_start),
-                "end": str(r.run_end),
-                "triggered_by": {
-                    "name": getattr(r.invoked_by, "name", None),
-                    "type": getattr(r.invoked_by, "invoked_by_type", None),
-                } if r.invoked_by else None,
-            }
+            {"pipeline_name": r.pipeline_name, **_run_row(r)}
             for r in runs
         ]
     }
@@ -441,16 +439,10 @@ def get_pipeline_definition(
         return {"name": pipeline_name, "activities": []}
     activities = []
     for a in (pipeline.activities or []):
-        activity_type = getattr(a, "type", None) or getattr(a, "activity_type", "unknown")
-        entry: dict = {"name": a.name, "type": activity_type}
-        if activity_type == "ExecutePipeline":
-            try:
-                props = getattr(a, "type_properties", None)
-                pipeline_ref = getattr(getattr(props, "pipeline", None), "reference_name", None)
-                if pipeline_ref:
-                    entry["references_pipeline"] = pipeline_ref
-            except Exception:
-                pass
+        entry: dict = {"name": a.name, "type": a.type}
+        # The SDK flattens typeProperties.pipeline onto ExecutePipelineActivity.pipeline.
+        if pipeline_ref := getattr(getattr(a, "pipeline", None), "reference_name", None):
+            entry["references_pipeline"] = pipeline_ref
         activities.append(entry)
     return {"name": pipeline.name, "activities": activities}
 
@@ -491,7 +483,7 @@ def get_activity_run_history(
     runs = _all_runs(lambda p: client.pipeline_runs.query_by_factory(resource_group, factory_name, p), run_filter, "RunStart")
     failed_runs = [r for r in runs if r.status == "Failed"][:5]  # 5 most recent (runs are newest first)
 
-    # Aggregate: activity_name → {failure_count, last_error_code, last_failed_at}
+    # Per activity: how often it failed, and the error of its latest failure.
     aggregated: dict[str, dict] = {}
     for run in failed_runs:
         if not run.run_id:
@@ -503,45 +495,21 @@ def get_activity_run_history(
         except Exception:
             continue
         for a in failed_activities:
-            name = a.activity_name or "unknown"
             err = a.error or {}
+            failed_at = str(a.activity_run_end or a.activity_run_start or "")
+            entry = aggregated.setdefault(a.activity_name or "unknown", {"failure_count": 0, "last_failed_at": ""})
+            entry["failure_count"] += 1
+            if failed_at >= entry["last_failed_at"]:
+                entry.update(
+                    last_error_code=_err_field(err, "errorCode", "error_code"),
+                    last_failure_type=_err_field(err, "failureType", "failure_type"),
+                    last_error_source=_err_field(err, "target", "target"),
+                    last_activity_run_id=a.activity_run_id,
+                    last_failed_at=failed_at,
+                )
 
-            def _err_field(key: str, attr: str, err=err) -> str | None:
-                return err.get(key) if isinstance(err, dict) else getattr(err, attr, None)
-
-            failed_at_dt = a.activity_run_end or a.activity_run_start
-            failed_at = str(failed_at_dt or "")
-            if name not in aggregated:
-                aggregated[name] = {
-                    "failure_count": 0,
-                    "last_error_code": None,
-                    "last_failure_type": None,
-                    "last_error_source": None,
-                    "last_activity_run_id": None,
-                    "last_failed_at": "",
-                    "last_failed_at_dt": None,
-                }
-            aggregated[name]["failure_count"] += 1
-            if failed_at >= aggregated[name]["last_failed_at"]:
-                aggregated[name]["last_error_code"] = _err_field("errorCode", "error_code")
-                aggregated[name]["last_failure_type"] = _err_field("failureType", "failure_type")
-                aggregated[name]["last_error_source"] = _err_field("target", "target")
-                aggregated[name]["last_activity_run_id"] = a.activity_run_id
-                aggregated[name]["last_failed_at"] = failed_at
-                aggregated[name]["last_failed_at_dt"] = failed_at_dt
-
-    summary = [
-        {
-            "activity_name": name,
-            "failure_count": data["failure_count"],
-            "last_error_code": data["last_error_code"],
-            "last_failure_type": data["last_failure_type"],
-            "last_error_source": data["last_error_source"],
-            "last_activity_run_id": data["last_activity_run_id"],
-            "last_failed_at": data["last_failed_at"],
-        }
-        for name, data in sorted(aggregated.items(), key=lambda x: -x[1]["failure_count"])
-    ]
+    summary = [{"activity_name": name, **data}
+               for name, data in sorted(aggregated.items(), key=lambda x: -x[1]["failure_count"])]
     return {
         "pipeline_name": pipeline_name,
         "runs_checked": len(failed_runs),

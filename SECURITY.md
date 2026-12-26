@@ -15,6 +15,7 @@ Lakeward servers act on real data platforms with the user's own credentials, so 
 | Secrets leaking | The audit log records definitions only as fingerprints, write results only as plain outcome fields and errors only as type and code, and redacts what's left; masked secrets returned by the platform are never written back over real ones |
 | Credentials passed in tool arguments | Credentials come only from the ambient login; caller arguments can't override them |
 | Paths and names from tool arguments | Names are checked against the platform's rules; snapshot files can't be written outside the state folder |
+| Someone reaching a self-hosted server (HTTP mode) | Every request needs the deployment's bearer token (constant-time check, 32+ characters, fails closed); localhost only unless a TLS proxy is in front; `Host`/`Origin` allow-list against DNS rebinding; the audit log records each caller's address |
 | A tampered snapshot | Snapshots are content-addressed and rehashed before restore; a mismatch stops the restore |
 | Supply chain | Locked dependencies (`uv.lock`), Dependabot, CodeQL, OpenSSF Scorecard, actions pinned to commit SHAs, releases published to PyPI by Trusted Publishing with attestations |
 

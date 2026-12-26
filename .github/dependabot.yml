@@ -1,5 +1,5 @@
-# Weekly update PRs for Python dependencies (uv.lock) and GitHub Actions. Security
-# updates are raised as soon as an advisory is published, whatever the schedule.
+# Weekly update PRs for Python dependencies (uv.lock) and GitHub Actions, at most one PR
+# per group. Security updates are raised as soon as an advisory is published.
 version: 2
 updates:
   - package-ecosystem: uv
@@ -7,10 +7,19 @@ updates:
     target-branch: dev
     schedule:
       interval: weekly
+    ignore:
+      # Capped on purpose in pyproject.toml: a new major needs its own tested upgrade.
+      - dependency-name: mcp
+        update-types: [version-update:semver-major]
+      - dependency-name: azure-mgmt-datafactory
+        update-types: [version-update:semver-major]
     groups:
       python:
         patterns: ["*"]
+        exclude-patterns: [uv-build]
         update-types: [minor, patch]
+      build-tools:
+        patterns: [uv-build]
 
   - package-ecosystem: github-actions
     directory: /

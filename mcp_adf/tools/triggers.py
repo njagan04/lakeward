@@ -1,10 +1,21 @@
-from datetime import datetime, timedelta, timezone
 
 from azure.core.exceptions import ResourceNotFoundError
-from azure.mgmt.datafactory.models import RunFilterParameters, RunQueryFilter, TriggerResource
+from azure.mgmt.datafactory.models import RunQueryFilter, TriggerResource
 
 from mcp_adf.tools._checkpoints import _ensure_baseline, _record_drift, _find_snapshot, _list_snapshots, _navigate, _push_snapshot
-from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict, _live, _all_runs
+from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict, _live, _all_runs, _recent
+
+
+def _stateless(definition: dict | None) -> dict | None:
+    """
+    A trigger definition as snapshots store and compare it: without runtimeState
+    (Started/Stopped). start_trigger and stop_trigger change that state without being an
+    edit, and restoring a definition never starts or stops a trigger, so keeping it would
+    make the next write record a false "outside-edit".
+    """
+    if isinstance(definition, dict):
+        return {k: v for k, v in definition.items() if k != "runtimeState"}
+    return definition
 
 
 def create_trigger(
@@ -50,7 +61,7 @@ def create_trigger(
 
     saved = _push_snapshot(
         "trigger", factory_name, trigger_name,
-        definition=_to_wire_dict(created), reason=reason, change_summary="trigger created",
+        definition=_stateless(_to_wire_dict(created)), reason=reason, change_summary="trigger created",
         state_name=state_name or "created",
     )
     return {
@@ -78,6 +89,14 @@ def get_trigger(
     }
 
 
+def _set_state(begin, client, resource_group: str, factory_name: str, trigger_name: str, reason: str) -> dict:
+    """Run begin_start / begin_stop to completion and report the trigger's new state."""
+    begin(resource_group, factory_name, trigger_name).result()
+    trigger = client.triggers.get(resource_group, factory_name, trigger_name)
+    runtime_state = trigger.properties.runtime_state if trigger and trigger.properties else None
+    return {"name": trigger_name, "reason": reason, "runtime_state": runtime_state}
+
+
 def start_trigger(
     trigger_name: str, factory_name: str,
     subscription_id: str, resource_group: str,
@@ -85,11 +104,7 @@ def start_trigger(
 ) -> dict:
     """Starts a stopped/disabled trigger."""
     client = _client(subscription_id)
-    poller = client.triggers.begin_start(resource_group, factory_name, trigger_name)
-    poller.result()
-    trigger = client.triggers.get(resource_group, factory_name, trigger_name)
-    runtime_state = trigger.properties.runtime_state if trigger and trigger.properties else None
-    return {"name": trigger_name, "reason": reason, "runtime_state": runtime_state}
+    return _set_state(client.triggers.begin_start, client, resource_group, factory_name, trigger_name, reason)
 
 
 def stop_trigger(
@@ -102,11 +117,7 @@ def stop_trigger(
     after a fix and needs to be paused before it does more damage.
     """
     client = _client(subscription_id)
-    poller = client.triggers.begin_stop(resource_group, factory_name, trigger_name)
-    poller.result()
-    trigger = client.triggers.get(resource_group, factory_name, trigger_name)
-    runtime_state = trigger.properties.runtime_state if trigger and trigger.properties else None
-    return {"name": trigger_name, "reason": reason, "runtime_state": runtime_state}
+    return _set_state(client.triggers.begin_stop, client, resource_group, factory_name, trigger_name, reason)
 
 
 def list_triggers(
@@ -139,12 +150,8 @@ def get_trigger_run_history(
     fail, be rerun, or be cancelled independently of the pipeline it invokes.
     """
     client = _client(subscription_id)
-    now = datetime.now(timezone.utc)
-    run_filter = RunFilterParameters(
-        last_updated_after=now - timedelta(days=days),
-        last_updated_before=now,
-        filters=[RunQueryFilter(operand="TriggerName", operator="Equals", values=[trigger_name])],
-    )
+    run_filter = _recent(days=days, filters=[RunQueryFilter(operand="TriggerName", operator="Equals",
+                                                            values=[trigger_name])])
     runs = _all_runs(
         lambda p: client.trigger_runs.query_by_factory(resource_group, factory_name, p),
         run_filter, "TriggerRunTimestamp",
@@ -207,7 +214,7 @@ def update_trigger_definition(
     """
     client = _client(subscription_id)
     current = client.triggers.get(resource_group, factory_name, trigger_name)
-    _ensure_baseline("trigger", factory_name, trigger_name, _to_wire_dict(current), reason)
+    _ensure_baseline("trigger", factory_name, trigger_name, _stateless(_to_wire_dict(current)), reason)
 
     error = _reject_if_dropped_fields({"properties": definition}, TriggerResource, "trigger")
     if error:
@@ -220,7 +227,7 @@ def update_trigger_definition(
 
     saved = _push_snapshot(
         "trigger", factory_name, trigger_name,
-        definition=_to_wire_dict(updated), reason=reason, change_summary=change_summary,
+        definition=_stateless(_to_wire_dict(updated)), reason=reason, change_summary=change_summary,
         state_name=state_name,
     )
     return {
@@ -263,7 +270,7 @@ def rollback_trigger_definition(
     target = _find_snapshot("trigger", factory_name, trigger_name, state_name)
     if target is None:
         return {"error": "state_not_found", "trigger_name": trigger_name, "state_name": state_name}
-    _record_drift("trigger", factory_name, trigger_name, _live(lambda: client.triggers.get(resource_group, factory_name, trigger_name)))
+    _record_drift("trigger", factory_name, trigger_name, _stateless(_live(lambda: client.triggers.get(resource_group, factory_name, trigger_name))))
 
     if target["action"] == "create":
         if not confirm_delete:
@@ -296,7 +303,7 @@ def rollback_trigger_definition(
     updated = client.triggers.create_or_update(resource_group, factory_name, trigger_name, trigger_resource)
     _push_snapshot(
         "trigger", factory_name, trigger_name,
-        definition=_to_wire_dict(updated), reason=reason, change_summary=f"rolled back to '{target['state_name']}'",
+        definition=_stateless(_to_wire_dict(updated)), reason=reason, change_summary=f"rolled back to '{target['state_name']}'",
         state_name=target["state_name"],
     )
     return {"trigger_name": trigger_name, "rolled_back_to": target["state_name"], "reason": reason}
@@ -322,7 +329,7 @@ def _trigger_navigate(
     return _navigate(
         "trigger", factory_name, trigger_name, "trigger_name", direction, reason, confirm_delete,
         delete_fn=lambda: client.triggers.delete(resource_group, factory_name, trigger_name),
-        live_fn=lambda: _live(lambda: client.triggers.get(resource_group, factory_name, trigger_name)),
+        live_fn=lambda: _stateless(_live(lambda: client.triggers.get(resource_group, factory_name, trigger_name))),
         apply_fn=apply,
     )
 

@@ -36,7 +36,7 @@ az login
   "mcpServers": {
     "adf": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/njagan04/lakeward", "lakeward-adf"]
+      "args": ["--from", "lakeward", "lakeward-adf"]
     }
   }
 }
@@ -45,7 +45,7 @@ az login
 Claude Code:
 
 ```bash
-claude mcp add adf -- uvx --from git+https://github.com/njagan04/lakeward lakeward-adf
+claude mcp add adf -- uvx --from lakeward lakeward-adf
 ```
 
 Then ask, for example, "List my data factories" or "Why did `daily_sales_load` fail in `my-factory`?". The server starts read-only (30 tools that only read); add `--allow-writes` to the args to also expose the tools that change the factory. From a local clone, use `"command": "uv", "args": ["run", "--directory", "/path/to/lakeward", "lakeward-adf"]`.
@@ -63,6 +63,10 @@ Every tool accepts optional `factory_name`, `resource_group` and `subscription_i
 | `--allow-writes` or `ADF_MCP_ALLOW_WRITES=1` | Also expose the tools that change the factory. Off by default |
 | `--read-only` or `ADF_MCP_READ_ONLY=1` | Force read-only even if writes are allowed elsewhere |
 | `ADF_MCP_HOME` | Directory for the audit log and rollback snapshots. Default `~/.lakeward/adf` |
+| `--transport http` | Serve MCP over HTTP at `/mcp` instead of stdio (self-hosting). See the root README |
+| `--host`, `--port` | HTTP address, default `127.0.0.1:8765`. A non-local host needs `--behind-tls-proxy` |
+| `--allowed-host HOST[:PORT]` | Extra `Host` name to accept, e.g. the public name behind a proxy (repeatable) |
+| `ADF_MCP_HTTP_TOKEN` | Bearer token for HTTP mode (32+ characters). Otherwise one is created in `ADF_MCP_HOME/http-token`, readable only by you |
 
 The old `ADF_TENANT_ID`, `ADF_CLIENT_ID`, `ADF_CLIENT_SECRET` and `ADF_SUBSCRIPTION_ID` variables are no longer read; the server refuses to start while they are set and names the `AZURE_*` variable to use instead.
 
@@ -160,7 +164,7 @@ Create it with `az role definition create --role-definition @lakeward-adf-reader
 | `get_pipeline_run_history` | read-only | Recent runs for **one** pipeline. |
 | `list_pipeline_runs` | read-only | Recent runs across **the whole factory** in a time window — matches ADF Studio's Monitor tab ("last 24 hours"). |
 | `get_activity_run_history` | read-only | Aggregated failure counts/last error code per activity across recent runs. |
-| `get_activity_run_error` | read-only | Error detail for the most recent failed run of a pipeline — usually the diagnosis starting point. |
+| `get_activity_run_error` | read-only | Error detail for the failed run behind a failure event: the run that ended closest to `event_timestamp`. Usually the diagnosis starting point. |
 | `list_activity_runs` | read-only | Every activity in one specific run (name/type/status/timing/activity_run_id), no input/output payload. |
 | `get_activity_run_io` | read-only | Full resolved input/output payload for one specific activity run. |
 | `create_pipeline` | mutating | Create a brand-new pipeline; fails if the name already exists. |

@@ -1,4 +1,4 @@
-from azure.core.exceptions import ResourceNotFoundError
+from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
 from azure.mgmt.datafactory.models import GlobalParameterResource
 
 from mcp_adf.tools._checkpoints import _ensure_baseline, _record_drift, _find_snapshot, _list_snapshots, _navigate, _push_snapshot
@@ -16,20 +16,41 @@ from mcp_adf.tools._shared import _client, _reject_if_dropped_fields, _reject_if
 _DEFAULT_RESOURCE_NAME = "default"
 
 
-def _get_all_properties(client, resource_group: str, factory_name: str) -> dict:
-    """Current global parameters as {name: {"type":..., "value":...}}, {} if none exist yet."""
+_CONFLICT = {
+    "error": "conflict",
+    "message": (
+        "The factory's global parameters changed after they were read (someone else edited "
+        "them). Nothing was changed: read them again and retry."
+    ),
+}
+
+
+def _read(client, resource_group: str, factory_name: str) -> tuple[dict, str | None]:
+    """Current global parameters as {name: {"type":..., "value":...}} and the resource's etag;
+    ({}, None) if none exist yet. Writes pass the etag back, so a change made in between by
+    someone else is never overwritten."""
     try:
         resource = client.global_parameters.get(resource_group, factory_name, _DEFAULT_RESOURCE_NAME)
     except ResourceNotFoundError:
-        return {}
+        return {}, None
     wire = _to_wire_dict(resource)
-    return wire if isinstance(wire, dict) else {}
+    return (wire if isinstance(wire, dict) else {}), resource.etag
 
 
-def _write_all_properties(client, resource_group: str, factory_name: str, properties: dict):
+def _get_all_properties(client, resource_group: str, factory_name: str) -> dict:
+    return _read(client, resource_group, factory_name)[0]
+
+
+def _if_match(etag: str | None) -> dict:
+    # No etag means the resource didn't exist when read: then it must still not exist.
+    return {"If-Match": etag} if etag else {"If-None-Match": "*"}
+
+
+def _write_all_properties(client, resource_group: str, factory_name: str, properties: dict, etag: str | None):
     """
-    Writes the full properties dict back as the singleton "default" resource. Returns
-    (error_dict, None) on validation failure, else (None, updated_resource).
+    Writes the full properties dict back as the singleton "default" resource, only if it is
+    unchanged since it was read (etag). Returns (error_dict, None) on validation failure or
+    conflict, else (None, updated_resource).
     """
     error = _reject_if_dropped_fields({"properties": properties}, GlobalParameterResource, "global parameter")
     if error:
@@ -38,10 +59,32 @@ def _write_all_properties(client, resource_group: str, factory_name: str, proper
     error = _reject_if_miscased(resource, "global parameter")
     if error:
         return error, None
-    updated = client.global_parameters.create_or_update(
-        resource_group, factory_name, _DEFAULT_RESOURCE_NAME, resource
-    )
+    try:
+        updated = client.global_parameters.create_or_update(
+            resource_group, factory_name, _DEFAULT_RESOURCE_NAME, resource, headers=_if_match(etag)
+        )
+    except HttpResponseError as exc:
+        if exc.status_code == 412:
+            return dict(_CONFLICT), None
+        raise
     return None, updated
+
+
+def _delete_all(client, resource_group: str, factory_name: str, properties: dict, etag: str | None) -> dict | None:
+    """Deletes the "default" resource (its last parameter is being removed) if unchanged.
+    Nothing read means nothing to delete; a resource without an etag is never deleted."""
+    if not properties:
+        return None
+    if not etag:
+        return dict(_CONFLICT)
+    try:
+        client.global_parameters.delete(resource_group, factory_name, _DEFAULT_RESOURCE_NAME,
+                                        headers={"If-Match": etag})
+    except HttpResponseError as exc:
+        if exc.status_code == 412:
+            return dict(_CONFLICT)
+        raise
+    return None
 
 
 def list_global_parameters(
@@ -100,7 +143,7 @@ def create_global_parameter(
     the full set back — ADF has no notion of creating a single parameter in isolation.
     """
     client = _client(subscription_id)
-    properties = _get_all_properties(client, resource_group, factory_name)
+    properties, etag = _read(client, resource_group, factory_name)
 
     if global_parameter_name in properties:
         return {"error": "global_parameter_already_exists", "global_parameter_name": global_parameter_name}
@@ -112,7 +155,7 @@ def create_global_parameter(
     )
 
     merged = {**properties, global_parameter_name: definition}
-    error, updated = _write_all_properties(client, resource_group, factory_name, merged)
+    error, updated = _write_all_properties(client, resource_group, factory_name, merged, etag)
     if error:
         return error
     updated_properties = _to_wire_dict(updated)
@@ -149,7 +192,7 @@ def update_global_parameter_definition(
     with edits applied.
     """
     client = _client(subscription_id)
-    properties = _get_all_properties(client, resource_group, factory_name)
+    properties, etag = _read(client, resource_group, factory_name)
 
     if global_parameter_name not in properties:
         return {"error": "global_parameter_not_found", "global_parameter_name": global_parameter_name}
@@ -157,7 +200,7 @@ def update_global_parameter_definition(
     _ensure_baseline("globalparameter", factory_name, global_parameter_name, properties[global_parameter_name], reason)
 
     merged = {**properties, global_parameter_name: definition}
-    error, updated = _write_all_properties(client, resource_group, factory_name, merged)
+    error, updated = _write_all_properties(client, resource_group, factory_name, merged, etag)
     if error:
         return error
     updated_properties = _to_wire_dict(updated)
@@ -212,7 +255,7 @@ def rollback_global_parameter_definition(
     if target is None:
         return {"error": "state_not_found", "global_parameter_name": global_parameter_name, "state_name": state_name}
 
-    properties = _get_all_properties(client, resource_group, factory_name)
+    properties, etag = _read(client, resource_group, factory_name)
     _record_drift("globalparameter", factory_name, global_parameter_name, properties.get(global_parameter_name))
 
     if target["action"] == "create":
@@ -230,11 +273,11 @@ def rollback_global_parameter_definition(
             }
         remaining = {k: v for k, v in properties.items() if k != global_parameter_name}
         if remaining:
-            error, _ = _write_all_properties(client, resource_group, factory_name, remaining)
+            error, _ = _write_all_properties(client, resource_group, factory_name, remaining, etag)
             if error:
                 return error
-        else:
-            client.global_parameters.delete(resource_group, factory_name, _DEFAULT_RESOURCE_NAME)
+        elif error := _delete_all(client, resource_group, factory_name, properties, etag):
+            return error
         _push_snapshot(
             "globalparameter", factory_name, global_parameter_name,
             definition=None, reason=reason, change_summary=f"rolled back to '{target['state_name']}'",
@@ -246,7 +289,7 @@ def rollback_global_parameter_definition(
         }
 
     merged = {**properties, global_parameter_name: target["definition"]}
-    error, updated = _write_all_properties(client, resource_group, factory_name, merged)
+    error, updated = _write_all_properties(client, resource_group, factory_name, merged, etag)
     if error:
         return error
     updated_properties = _to_wire_dict(updated)
@@ -265,18 +308,17 @@ def _global_parameter_navigate(
     client = _client(subscription_id)
 
     def delete() -> dict | None:
-        properties = _get_all_properties(client, resource_group, factory_name)
+        properties, etag = _read(client, resource_group, factory_name)
         remaining = {k: v for k, v in properties.items() if k != global_parameter_name}
         if remaining:
-            error, _ = _write_all_properties(client, resource_group, factory_name, remaining)
+            error, _ = _write_all_properties(client, resource_group, factory_name, remaining, etag)
             return error
-        client.global_parameters.delete(resource_group, factory_name, _DEFAULT_RESOURCE_NAME)
-        return None
+        return _delete_all(client, resource_group, factory_name, properties, etag)
 
     def apply(definition: dict) -> dict | None:
-        properties = _get_all_properties(client, resource_group, factory_name)
+        properties, etag = _read(client, resource_group, factory_name)
         merged = {**properties, global_parameter_name: definition}
-        error, _ = _write_all_properties(client, resource_group, factory_name, merged)
+        error, _ = _write_all_properties(client, resource_group, factory_name, merged, etag)
         return error
 
     return _navigate(

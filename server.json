@@ -1,0 +1,28 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.njagan04/lakeward-adf",
+  "title": "Lakeward for Azure Data Factory",
+  "description": "Diagnose, fix and roll back Azure Data Factory pipelines. Read-only by default.",
+  "repository": {
+    "url": "https://github.com/njagan04/lakeward",
+    "source": "github"
+  },
+  "version": "0.1.1",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "lakeward",
+      "version": "0.1.1",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "adf"
+        }
+      ]
+    }
+  ]
+}

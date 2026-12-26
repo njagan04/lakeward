@@ -1,12 +1,13 @@
 import copy
 import re
+from datetime import datetime, timedelta, timezone
 from functools import cache
 
 from azure.core.exceptions import ResourceNotFoundError
 
 from azure.mgmt.datafactory import DataFactoryManagementClient
 import azure.mgmt.datafactory.models as _adf_models
-from azure.mgmt.datafactory.models import RunQueryOrderBy
+from azure.mgmt.datafactory.models import RunFilterParameters, RunQueryOrderBy
 
 from mcp_adf.auth import get_credential
 
@@ -348,3 +349,10 @@ def _all_runs(query, run_filter, order_field: str) -> list:
         if not page.continuation_token or len(runs) >= _MAX_RUNS:
             return runs[:_MAX_RUNS]
         run_filter.continuation_token = page.continuation_token
+
+
+def _recent(days: float = 0, hours: float = 0, **filters) -> RunFilterParameters:
+    """Run-query filter for the window that ends now and reaches back `days` + `hours`."""
+    now = datetime.now(timezone.utc)
+    return RunFilterParameters(last_updated_after=now - timedelta(days=days, hours=hours),
+                               last_updated_before=now, **filters)

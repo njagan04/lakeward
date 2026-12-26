@@ -90,7 +90,7 @@ def _error(error: BaseException) -> dict:
 
 def log_call(name: str, arguments: dict, *, mutating: bool, duration_ms: float,
              result: dict | None = None, error: BaseException | None = None,
-             blocked: bool = False, requires_confirmation: bool = False) -> None:
+             blocked: bool = False, requires_confirmation: bool = False, client: str | None = None) -> None:
     """Appends one audit entry to logs/<YYYY-MM-DD>/audit.jsonl.
 
     The log records what was done, not the data it was done with: a `definition` argument
@@ -115,6 +115,8 @@ def log_call(name: str, arguments: dict, *, mutating: bool, duration_ms: float,
         "arguments": _arguments(arguments),
         "duration_ms": round(duration_ms, 1),
     }
+    if client:  # HTTP mode: which address made the call
+        entry["client"] = client
     if error is not None:
         entry["error"] = _error(error)
     else:
