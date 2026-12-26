@@ -17,15 +17,26 @@ class FailedDeleteTest(unittest.TestCase):
         patcher = mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name))
         patcher.start()
         self.addCleanup(patcher.stop)
-        cp._push_snapshot(KIND, FACTORY, NAME, definition=None, reason="t", state_name="before-creation",
-                          action="create")
-        cp._push_snapshot(KIND, FACTORY, NAME, definition={"type": "String", "value": "x"}, reason="t",
-                          state_name="created")
+        cp._push_snapshot(
+            KIND, FACTORY, NAME, definition=None, reason="t", state_name="before-creation", action="create"
+        )
+        cp._push_snapshot(
+            KIND, FACTORY, NAME, definition={"type": "String", "value": "x"}, reason="t", state_name="created"
+        )
 
     def back(self, delete_fn):
-        return cp._navigate(KIND, FACTORY, NAME, "global_parameter_name", "back", "undo", True,
-                            delete_fn=delete_fn, apply_fn=lambda d: None,
-                            live_fn=lambda: {"type": "String", "value": "x"})
+        return cp._navigate(
+            KIND,
+            FACTORY,
+            NAME,
+            "global_parameter_name",
+            "back",
+            "undo",
+            True,
+            delete_fn=delete_fn,
+            apply_fn=lambda d: None,
+            live_fn=lambda: {"type": "String", "value": "x"},
+        )
 
     def cursor(self):
         return cp._read_cursor(KIND, FACTORY, NAME, cp._list_snapshots(KIND, FACTORY, NAME))

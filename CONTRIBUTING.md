@@ -8,6 +8,7 @@ Issues and pull requests are welcome. For a new platform or a large change, plea
 uv sync
 uv run python -m unittest discover -s tests
 uv run ruff check .
+uv run ruff format --check .
 ```
 
 Keep pull requests small and focused, with a clear commit message saying what changed and why.

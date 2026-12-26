@@ -3,6 +3,7 @@ from mcp_adf.schemas import (
     datasets,
     factories,
     global_parameters,
+    history,
     integration_runtimes,
     linked_services,
     pipelines,
@@ -19,6 +20,7 @@ _RESOURCE_TOOLS = (
     + datasets.TOOLS
     + data_flows.TOOLS
     + global_parameters.TOOLS
+    + history.TOOLS
 )
 
 # Every resource tool can target any factory the user's login can reach. All three are

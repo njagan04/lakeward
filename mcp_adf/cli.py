@@ -13,9 +13,13 @@ def main() -> None:
     platform = sys.argv[1] if len(sys.argv) > 1 else ""
     if platform not in _SERVERS:
         listed = "\n".join(f"  {name:<12}{title}" for name, title in _SERVERS.items())
-        print(f"usage: lakeward <platform> [options]\n\nplatforms:\n{listed}\n\n"
-              "Run 'lakeward <platform> --help' for its options.", file=sys.stderr)
+        print(
+            f"usage: lakeward <platform> [options]\n\nplatforms:\n{listed}\n\n"
+            "Run 'lakeward <platform> --help' for its options.",
+            file=sys.stderr,
+        )
         sys.exit(0 if platform in ("-h", "--help") else 2)
     sys.argv = [f"lakeward {platform}", *sys.argv[2:]]
     from mcp_adf import server
+
     server.main()

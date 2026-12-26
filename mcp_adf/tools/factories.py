@@ -1,8 +1,11 @@
 """Factory discovery and per-call target resolution (subscription, resource group, factory)."""
+
 import json
 import os
 import re
+import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from azure.core.exceptions import HttpResponseError
@@ -11,6 +14,10 @@ from mcp_adf.auth import get_credential
 from mcp_adf.tools._shared import _client
 
 _ARM = "https://management.azure.com"
+
+# Subscriptions searched at once. A login may have to fetch a token for each (the az CLI starts
+# a process every time), so this is kept small.
+_WORKERS = 8
 
 
 def _subscriptions() -> list[str]:
@@ -45,19 +52,69 @@ def _factories_in(subscription_id: str) -> list[dict]:
             "resource_group": f.id.split("/")[4],
             "subscription_id": subscription_id,
             "location": f.location,
+            **({"git": git} if (git := _git(f)) else {}),
         }
         for f in client.factories.list()
     ]
 
 
-def list_factories(subscription_id: str | None = None, **_) -> dict:
+def _git(factory) -> str | None:
+    """`account/repository (branch main)` of a factory connected to Git, else None."""
+    if not (repo := factory.repo_configuration):
+        return None
+    path = (repo.account_name, getattr(repo, "project_name", None), repo.repository_name)
+    return f"{'/'.join(p for p in path if p)} (branch {repo.collaboration_branch})"
+
+
+_GIT_NOTES: dict[tuple, tuple[float, str | None]] = {}  # target -> (good until, note)
+_GIT_NOTE_SECONDS = 600
+
+
+def git_note(subscription_id: str, resource_group: str, factory_name: str) -> str | None:
+    """What to know before changing a definition in a factory connected to Git: this server
+    changes the live factory, and ADF Studio's next publish overwrites that from the
+    repository. Never raises: the call it is added to may already have changed something."""
+    key = (subscription_id, resource_group.lower(), factory_name.lower())
+    good_until, note = _GIT_NOTES.get(key, (0.0, None))
+    if time.monotonic() < good_until:
+        return note
+    try:
+        git = _git(_client(subscription_id).factories.get(resource_group, factory_name))
+    except Exception:
+        return (
+            f"Could not check whether {factory_name} is connected to Git. If it is, the next publish from ADF "
+            "Studio can overwrite changes made here. Ask the human."
+        )
+    note = git and (
+        f"{factory_name} is connected to Git: {git}. This server changes only the live factory, so the next publish "
+        "from ADF Studio can overwrite the change. Tell the human this when you propose a change, and that the same "
+        "change has to be made in the repository."
+    )
+    _GIT_NOTES[key] = (time.monotonic() + _GIT_NOTE_SECONDS, note)
+    return note
+
+
+def list_factories(subscription_id: str | None = None) -> dict:
     """Every factory the login can see, in one subscription or across all of them."""
     factories, skipped = [], []
-    for sub in [subscription_id] if subscription_id else _subscriptions():
+
+    def look(sub: str) -> tuple[list[dict], list[dict]]:
         try:
-            factories += _factories_in(sub)
+            return _factories_in(sub), []
         except HttpResponseError as exc:  # no access to one subscription must not hide the rest
-            skipped.append({"subscription_id": sub, "error": exc.message})
+            return [], [{"subscription_id": sub, "error": exc.message}]
+
+    subscriptions = [subscription_id] if subscription_id else _subscriptions()
+    if not subscriptions:
+        return {
+            "factories": [],
+            "note": "This login sees no subscriptions. It probably has no Azure role yet, or only one on a single "
+            "factory: then pass factory_name, subscription_id and resource_group.",
+        }
+    with ThreadPoolExecutor(_WORKERS) as pool:
+        for found, failed in pool.map(look, subscriptions):
+            factories += found
+            skipped += failed
     return {"factories": factories, **({"skipped_subscriptions": skipped} if skipped else {})}
 
 
@@ -67,23 +124,38 @@ def list_factories(subscription_id: str | None = None, **_) -> dict:
 _FOUND: dict[tuple[str, str | None, bool], tuple[str, str]] = {}
 
 
-def _locate(factory_name: str, subscription_id: str | None, *, only: bool = False) -> tuple[str, str] | None:
+def _locate(
+    factory_name: str, subscription_id: str | None, *, only: bool = False, errors: list[str] | None = None
+) -> tuple[str, str] | None:
     """(subscription_id, resource_group) of a factory. Looks in `subscription_id` first, then
-    in every other subscription the login can see, unless `only` is set."""
+    in every other subscription the login can see, unless `only` is set. Why a subscription
+    could not be searched is added to `errors`."""
     key = (factory_name.lower(), subscription_id, only)
     if key in _FOUND:
         return _FOUND[key]
-    subs = [subscription_id] if subscription_id else []
-    others = [] if only else [s for s in _subscriptions() if s not in subs]
-    for sub in subs + others:
+
+    def look(sub: str) -> tuple[str, str] | None:
         try:
             for f in _factories_in(sub):
                 if f["factory_name"].lower() == factory_name.lower():
-                    _FOUND[key] = (sub, f["resource_group"])
-                    return _FOUND[key]
-        except HttpResponseError:
-            continue
-    return None
+                    return sub, f["resource_group"]
+        except HttpResponseError as exc:
+            if errors is not None:
+                # The code only: Azure's message names the login's own ids.
+                errors.append(getattr(exc.error, "code", None) or type(exc).__name__)
+        return None
+
+    found = look(subscription_id) if subscription_id else None
+    if not found and not only:
+        others = [s for s in _subscriptions() if s != subscription_id]
+        pool = ThreadPoolExecutor(_WORKERS)
+        try:  # map keeps the order, so the first subscription that has the factory wins
+            found = next(filter(None, pool.map(look, others)), None)
+        finally:  # a hit doesn't wait for slower subscriptions after it
+            pool.shutdown(wait=False, cancel_futures=True)
+    if found:
+        _FOUND[key] = found
+    return found
 
 
 class TargetError(ValueError):
@@ -127,9 +199,17 @@ def resolve_target(arguments: dict) -> dict:
         # is just where the search starts, even when the call names the resource group: the
         # factory's own subscription wins. An explicit subscription is searched alone. Found
         # factories are remembered, so this costs ARM calls only the first time.
-        found = _locate(factory, sub, only=bool(explicit_sub))
+        errors: list[str] = []
+        found = _locate(factory, sub, only=bool(explicit_sub), errors=errors)
         if not found:
             where = f"subscription {explicit_sub}" if explicit_sub else "any subscription this login can see"
+            if errors:  # "not found" would be wrong: Azure refused to say
+                raise TargetError(
+                    f"Can't tell whether factory '{factory}' exists: {len(errors)} subscription(s) could not be "
+                    "searched. The login probably lacks a role there (Reader to diagnose, Data Factory Contributor "
+                    "to change). With a role on the factory only, pass both subscription_id and resource_group. "
+                    f"Azure said: {errors[0]}"
+                )
             raise TargetError(f"Factory '{factory}' not found in {where}. Call list_factories.")
         sub, rg = explicit_sub or found[0], rg or found[1]
     return _validated({"subscription_id": sub, "resource_group": rg, "factory_name": factory})

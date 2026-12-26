@@ -10,8 +10,10 @@ from mcp_adf import cli, server
 class CliTest(unittest.TestCase):
     def test_adf_passes_its_options_to_the_adf_server(self):
         seen = {}
-        with mock.patch.object(sys, "argv", ["lakeward", "adf", "--allow-writes"]), \
-                mock.patch.object(server, "main", lambda: seen.setdefault("argv", list(sys.argv))):
+        with (
+            mock.patch.object(sys, "argv", ["lakeward", "adf", "--allow-writes"]),
+            mock.patch.object(server, "main", lambda: seen.setdefault("argv", list(sys.argv))),
+        ):
             cli.main()
         self.assertEqual(seen["argv"], ["lakeward adf", "--allow-writes"])
 

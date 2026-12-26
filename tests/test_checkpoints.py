@@ -1,5 +1,6 @@
 """Snapshot and rollback engine: runs offline, no Azure access needed."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,9 +22,7 @@ class CheckpointEngineTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def push(self, definition, state_name):
-        return cp._push_snapshot(
-            KIND, FACTORY, NAME, definition=definition, reason="test", state_name=state_name
-        )
+        return cp._push_snapshot(KIND, FACTORY, NAME, definition=definition, reason="test", state_name=state_name)
 
     def test_identical_content_reuses_one_blob(self):
         a1, _, a2 = self.push(A, "a"), self.push(B, "b"), self.push(A, "a-again")
@@ -67,6 +66,18 @@ class CheckpointEngineTest(unittest.TestCase):
 
         self.assertEqual(cp._step_snapshot(KIND, FACTORY, NAME, "back"), {"error": "no_earlier_state_available"})
         self.assertEqual(cp._step_snapshot(KIND, FACTORY, NAME, "forward")["state_name"], "b")
+
+    def test_history_from_v0_1_0_is_one_straight_line(self):
+        for n in (1, 2, 3):
+            self.push({"n": n}, f"s{n}")
+        index = cp._index_path(KIND, FACTORY, NAME)
+        entries = [json.loads(line) for line in index.read_text(encoding="utf-8").splitlines()]
+        for entry in entries:
+            del entry["parent"]  # v0.1.0 did not record it
+        index.write_text("".join(json.dumps(e) + "\n" for e in entries), encoding="utf-8")
+        cp._write_cursor(KIND, FACTORY, NAME, 2)
+        self.assertEqual(cp._step_snapshot(KIND, FACTORY, NAME, "back")["state_name"], "s1")
+        self.assertEqual(cp._step_snapshot(KIND, FACTORY, NAME, "forward")["state_name"], "s3")
 
     def test_new_push_moves_cursor_to_newest(self):
         self.push(A, "a")

@@ -1,13 +1,11 @@
-import copy
 import re
-from datetime import datetime, timedelta, timezone
-from functools import cache
+from datetime import UTC, datetime, timedelta
+from functools import cache, lru_cache
 
-from azure.core.exceptions import ResourceNotFoundError
-
-from azure.mgmt.datafactory import DataFactoryManagementClient
 import azure.mgmt.datafactory.models as _adf_models
-from azure.mgmt.datafactory.models import RunFilterParameters, RunQueryOrderBy
+from azure.core.exceptions import ResourceNotFoundError
+from azure.mgmt.datafactory import DataFactoryManagementClient
+from azure.mgmt.datafactory.models import RunFilterParameters, RunQueryFilter, RunQueryOrderBy
 
 from mcp_adf.auth import get_credential
 
@@ -42,19 +40,18 @@ def _find_miscased_fields(obj, path: str = "") -> list[str]:
     """
     Recursively walks a deserialized SDK model object tree looking for
     `additional_properties` keys that are a miscased (snake_case) version of a REAL
-    attribute the model has under a different, correctly-cased name — the exact failure
-    mode that caused the dependsOn/typeProperties bug (see _to_wire_dict): a caller-supplied
-    key `Model.deserialize()` doesn't recognize is silently dropped into
-    `additional_properties` instead of raising, so the field never reaches ADF, with no
-    error to signal it. Returns human-readable warnings; empty list if nothing looks wrong.
+    attribute the model has under a different, correctly-cased name (see _to_wire_dict for
+    how a definition ends up with such keys): a caller-supplied key `Model.deserialize()`
+    doesn't recognize is silently dropped into `additional_properties` instead of raising,
+    so the field never reaches ADF, with no error to signal it.
+    Returns human-readable warnings; empty list if nothing looks wrong.
 
     Deliberately does NOT flag every `additional_properties` entry — ADF genuinely allows
     arbitrary custom properties on activities. Only flags a key that EXACTLY matches a real
     Python attribute name this object type has (e.g. "depends_on", "wait_time_in_seconds").
-    That's the unambiguous signature of the bug: `.as_dict()`'s output (Python attribute
-    names) fed into `.deserialize()`, which only recognizes wire keys (e.g. "dependsOn") —
-    a genuine custom property would essentially never happen to collide with a real
-    attribute's exact Python name.
+    That's the unambiguous signature of `.as_dict()`'s output (Python attribute names) fed into
+    `.deserialize()`, which only recognizes wire keys (e.g. "dependsOn") — a genuine custom
+    property would essentially never happen to collide with a real attribute's exact Python name.
     """
     warnings: list[str] = []
     if obj is None:
@@ -90,12 +87,10 @@ def _find_miscased_fields(obj, path: str = "") -> list[str]:
         warnings.append(
             f'{path or "root"}: key "{key}" was silently ignored — it looks like a '
             f'miscased version of the real field (wire key "{correct_wire_key}"; ADF '
-            f'uses camelCase, not snake_case). This value will NOT be applied.'
+            f"uses camelCase, not snake_case). This value will NOT be applied."
         )
 
     for attr_name in real_names:
-        if attr_name == "additional_properties":
-            continue
         try:
             value = getattr(obj, attr_name)
         except AttributeError:
@@ -119,10 +114,11 @@ def _reject_if_miscased(resource, resource_label: str) -> dict | None:
         "resource": resource_label,
         "warnings": warnings,
         "hint": 'ADF wire format is camelCase (e.g. "dependsOn", "typeProperties.waitTimeInSeconds"), '
-                "not Python-style snake_case. Fix the flagged keys and retry — nothing was written to ADF.",
+        "not Python-style snake_case. Fix the flagged keys and retry — nothing was written to ADF.",
     }
 
 
+@cache
 def _to_snake_case(name: str) -> str:
     """camelCase/PascalCase -> snake_case (e.g. "dataFlow" -> "data_flow")."""
     s1 = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", name)
@@ -147,31 +143,36 @@ def _resolve_model_class(type_str: str):
     return getattr(_adf_models, type_str, None)
 
 
+@lru_cache(maxsize=1024)  # bounded: `value` comes from the caller's definition
+def _class_for_discriminator(base_cls, attr: str, value: str):
+    return type(base_cls.deserialize({attr: value}))
+
+
 def _resolve_concrete_class(base_cls, raw_item: dict):
     """
     Uses the SDK's own polymorphic deserializer to find which concrete subclass
     `raw_item` actually resolves to under `base_cls` (e.g. Activity -> ExecuteDataFlowActivity
     based on its "type" field), instead of hand-chasing `_subtype_map` discriminator chains
     ourselves — guaranteed consistent with what the real top-level deserialize() call does.
+    `_subtype_map` is read only for the discriminator's name: usually "type", but e.g.
+    "authenticationType" for a Web linked service. As in the SDK, the wire key wins and the
+    Python attribute name is the fallback.
 
-    Critical: `Model.deserialize()` MUTATES its input dict (msrest pops consumed keys,
-    including the discriminator "type" key, off the raw dict as it parses). This function
-    is called purely for classification — to inspect the raw definition BEFORE the real
-    write — but `raw_item` is a piece of the caller's actual definition dict, the SAME
-    object that then gets fed to the real `Model.deserialize()` call a few lines later in
-    each tool function. Without the deepcopy below, this speculative call would strip
-    "type" from that shared object first, causing the REAL deserialize to lose the
-    discriminator too and silently fall back to the base (wrong) class — turning this
-    validator from a safety check into the very bug it exists to catch. Confirmed live:
-    this exact mutation wiped a real data flow's sources/sinks/script in the adf-mcp-test
-    factory before this fix (recovered via direct SDK write, not through this codepath).
+    Critical: never pass `raw_item` itself to `Model.deserialize()`, which MUTATES its input
+    (msrest pops the discriminator off the raw dict as it parses). `raw_item` is a piece of
+    the caller's definition, the SAME object the real `Model.deserialize()` gets a few lines
+    later: without its "type", that call silently falls back to the base (wrong) class. That
+    exact mutation once wiped a real data flow's sources/sinks/script. Only the discriminator
+    is needed to classify, so the SDK is given a new dict holding just that.
     """
-    try:
-        return type(base_cls.deserialize(copy.deepcopy(raw_item)))
-    except Exception:
-        return base_cls
+    for attr in getattr(base_cls, "_subtype_map", {}):
+        value = raw_item.get(base_cls._attribute_map[attr]["key"]) or raw_item.get(attr)
+        if isinstance(value, str):
+            return _class_for_discriminator(base_cls, attr, value)
+    return base_cls
 
 
+@cache
 def _expected_keys(model_cls) -> tuple[dict, dict]:
     """
     Returns (flattened, plain) for a model class's _attribute_map:
@@ -254,7 +255,7 @@ def _find_dropped_flattened_fields(raw: dict, model_cls, path: str = "", is_top:
     `is_top`: PipelineResource/DatasetResource/LinkedServiceResource/DataFlowResource/
     GlobalParameterResource all support the SDK's client-flatten shorthand for their own
     top-level "properties" wrapper — callers may pass either the ARM-nested shape or the
-    flat shape with "properties" omitted (this codebase always uses the flat shape). That
+    flat shape with "properties" omitted (this codebase passes only pipelines flat). That
     shorthand is specific to the outermost "properties" wrapper — nested namespaces like
     an activity's own "typeProperties" always require the literal key to be present
     (confirmed empirically) — so the fallback below only applies at the top level.
@@ -313,10 +314,9 @@ def _reject_if_dropped_fields(raw: dict, model_cls, resource_label: str) -> dict
         "resource": resource_label,
         "warnings": warnings,
         "hint": 'ADF wire format nests type-specific fields under "typeProperties" (or, for the outer '
-                'resource wrapper, "properties") using camelCase keys — e.g. "typeProperties.dataFlow", '
-                'not "typeProperties.data_flow". Fix the flagged keys and retry — nothing was written to ADF.',
+        'resource wrapper, "properties") using camelCase keys — e.g. "typeProperties.dataFlow", '
+        'not "typeProperties.data_flow". Fix the flagged keys and retry — nothing was written to ADF.',
     }
-
 
 
 def _live(get) -> dict | None:
@@ -332,13 +332,13 @@ def _live(get) -> dict | None:
 _MAX_RUNS = 10_000
 
 
-def _all_runs(query, run_filter, order_field: str) -> list:
+def _all_runs(query, run_filter, order_field: str, limit: int = _MAX_RUNS) -> list:
     """
     Every run matching `run_filter`, newest first. ADF returns at most 100 runs per call
     with a continuation_token and no order unless asked, so a single call silently misses
     runs on a busy factory. `query` takes the filter and calls query_by_factory /
     query_by_pipeline_run; `order_field` is "RunStart", "ActivityRunStart" or
-    "TriggerRunTimestamp".
+    "TriggerRunTimestamp". Stops asking for pages once it has `limit` runs.
     """
     run_filter.order_by = [RunQueryOrderBy(order_by=order_field, order="DESC")]
     run_filter.continuation_token = None
@@ -346,13 +346,25 @@ def _all_runs(query, run_filter, order_field: str) -> list:
     while True:
         page = query(run_filter)
         runs.extend(page.value or [])
-        if not page.continuation_token or len(runs) >= _MAX_RUNS:
-            return runs[:_MAX_RUNS]
+        if not page.continuation_token or len(runs) >= limit:
+            return runs[:limit]
         run_filter.continuation_token = page.continuation_token
+
+
+def _listed(key: str, query, run_filter, order_field: str, row, status: str | None, limit: int) -> dict:
+    """The answer of a tool that lists runs: {key: the newest `limit` runs as `row` shows them},
+    filtered by Azure, and a note when there are more, so a cut list never looks complete."""
+    if status:
+        by_status = RunQueryFilter(operand="Status", operator="Equals", values=[status])
+        run_filter.filters = [*(run_filter.filters or []), by_status]
+    runs = _all_runs(query, run_filter, order_field, limit + 1)
+    more = {"more": f"Only the newest {limit} are listed; there are more. Narrow the time or status, or raise limit."}
+    return {key: [row(r) for r in runs[:limit]], **(more if len(runs) > limit else {})}
 
 
 def _recent(days: float = 0, hours: float = 0, **filters) -> RunFilterParameters:
     """Run-query filter for the window that ends now and reaches back `days` + `hours`."""
-    now = datetime.now(timezone.utc)
-    return RunFilterParameters(last_updated_after=now - timedelta(days=days, hours=hours),
-                               last_updated_before=now, **filters)
+    now = datetime.now(UTC)
+    return RunFilterParameters(
+        last_updated_after=now - timedelta(days=days, hours=hours), last_updated_before=now, **filters
+    )
