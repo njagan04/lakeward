@@ -29,7 +29,7 @@ jobs:
           .venv/bin/python -W ignore -m unittest discover -s tests -v
           test ! -e "$HOME/.lakeward" || { echo "tests wrote to ~/.lakeward"; exit 1; }
 
-  # Its own job: the branch rules require the checks above by name.
+  # Its own job, not part of the matrix: the branch rules require each check by its name.
   windows:
     runs-on: windows-latest
     defaults:

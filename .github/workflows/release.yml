@@ -1,7 +1,8 @@
 name: release
 # Publishes to PyPI when a version tag (v0.1.0, ...) is pushed, then puts the same files, signed,
-# on a GitHub release and lists that version in the official MCP Registry. PyPI Trusted Publishing and the registry's GitHub OIDC login: no API
-# token is stored anywhere, and the PyPI upload carries a signed attestation of its build.
+# on a GitHub release and lists that version in the official MCP Registry. Both logins use
+# GitHub OIDC (PyPI Trusted Publishing, the registry's own), so no API token is stored anywhere,
+# and the PyPI upload carries a signed attestation of its build.
 on:
   push:
     tags: ["v*"]

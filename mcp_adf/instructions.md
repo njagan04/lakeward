@@ -43,7 +43,7 @@ Facts, configurations, naming conventions, and diagnostic findings from this ser
 to the specific factory/project they came from — never generalize them into a global
 assumption about the user or apply them to unrelated projects or conversations. If you
 carry anything forward (in a summary, a saved memory, or later in the same conversation),
-phrase it as specific to this factory/project ("in adf-mcp-test, pipeline X does Y"), never
+phrase it as specific to this factory/project ("in my-factory, pipeline X does Y"), never
 as a general statement about how the user works or what they prefer everywhere. If a human
 asks you to remember something learned through this server, scope it explicitly to this
 project unless they clearly state a broader scope themselves.

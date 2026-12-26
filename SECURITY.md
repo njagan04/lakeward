@@ -9,7 +9,7 @@ Lakeward servers act on real data platforms with the user's own credentials, so 
 **What it defends against:**
 
 | Threat | Defence |
-| --- | --- |
+|---|---|
 | Prompt injection: text planted in run errors, outputs or definitions that tries to make the AI act | Server instructions treat all tool output as data; every write needs an explicit `reason` and shows up in the client for approval; the server is read-only by default, and write tools don't exist until it is started with `--allow-writes` |
 | A bad or unwanted change | Snapshot before every change, including edits made outside the server; back, forward and rollback to any checkpoint; deletes ask for confirmation |
 | Secrets leaking | The audit log records definitions only as fingerprints, write results only as plain outcome fields and errors only as type and code, and redacts what's left; masked secrets returned by the platform are never written back over real ones |
@@ -24,7 +24,7 @@ Lakeward servers act on real data platforms with the user's own credentials, so 
 A self-hosted server is one identity serving many callers. **Anyone with the token can do everything the server can do**, so the token is worth as much as the Azure login behind it.
 
 | Threat | Defence |
-| --- | --- |
+|---|---|
 | A caller without the token | Every request needs it, on every path (constant-time check, 32+ characters, fails closed); refused attempts are logged with their address, never with what they sent |
 | Reading the token from disk | The file is created readable only by the server's user; the server refuses to start if others can open it or someone else put it there |
 | Reading the token off the network | Localhost only, unless you state that a TLS proxy is in front (`--behind-tls-proxy`) |
@@ -60,7 +60,7 @@ Only the latest commit on the default branch (`dev`) and the latest release rece
 
 ## Checking a download
 
-Releases after v0.1.1 have the package files on their GitHub release, signed by the release workflow. To check that a file was built by this repository and not changed since, with the [GitHub CLI](https://cli.github.com/):
+Releases from v0.2.0 on have the package files on their GitHub release, signed by the release workflow. To check that a file was built by this repository and not changed since, with the [GitHub CLI](https://cli.github.com/):
 
 ```bash
 gh attestation verify <file> --repo njagan04/lakeward --signer-workflow njagan04/lakeward/.github/workflows/release.yml

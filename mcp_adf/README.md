@@ -54,17 +54,17 @@ Then ask, for example, "List my data factories" or "Why did `daily_sales_load` f
 
 Nothing is required. Authentication uses [`DefaultAzureCredential`](https://learn.microsoft.com/python/api/azure-identity/azure.identity.defaultazurecredential): Azure CLI or `azd` login, VS Code, managed identity, or a service principal via the standard `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` variables.
 
-Every tool accepts optional `factory_name`, `resource_group` and `subscription_id`. When they are omitted, the server fills them in: the subscription from `AZURE_SUBSCRIPTION_ID` or your Azure CLI default, the resource group by looking up the factory. These optional settings are read from the environment the MCP client sets (no `.env` file is loaded):
+Every tool that works on a factory accepts optional `factory_name`, `resource_group` and `subscription_id`. If the subscription or resource group is omitted, the server looks the factory up: in the subscription you pass, or else first in `AZURE_SUBSCRIPTION_ID` or your Azure CLI default, then in every other one your login can see. These optional settings are read from the environment the MCP client sets (no `.env` file is loaded):
 
 | Variable / flag | Description |
 |---|---|
 | `ADF_FACTORY_NAME`, `ADF_RESOURCE_GROUP` | Default factory when a call names none |
-| `AZURE_SUBSCRIPTION_ID` | Default subscription |
+| `AZURE_SUBSCRIPTION_ID` | Subscription to look in first |
 | `--allow-writes` or `ADF_MCP_ALLOW_WRITES=1` | Also expose the tools that change the factory. Off by default |
 | `--read-only` or `ADF_MCP_READ_ONLY=1` | Force read-only even if writes are allowed elsewhere |
 | `--tool-search` or `ADF_MCP_TOOL_SEARCH=1` | List three search tools instead of all of them. Off by default, see [Tool search](#tool-search) |
 | `ADF_MCP_HOME` | Directory for the audit log and rollback snapshots. Default `~/.lakeward/adf` |
-| `--transport http` | Serve MCP over HTTP at `/mcp` instead of stdio (self-hosting). See the root README |
+| `--transport http` | Serve MCP over HTTP at `/mcp` instead of stdio (self-hosting). See the [root README](../README.md#using-it-from-your-own-code) |
 | `--host`, `--port` | HTTP address, default `127.0.0.1:8765`. A non-local host needs `--behind-tls-proxy` |
 | `--allowed-host HOST[:PORT]` | Extra `Host` name to accept, e.g. the public name behind a proxy (repeatable) |
 | `ADF_MCP_HTTP_TOKEN` | Bearer token for HTTP mode (32+ characters). Otherwise one is created in `ADF_MCP_HOME/http-token`, readable only by you |
@@ -89,12 +89,12 @@ Reads and writes stay separate, so allow `run_read_tool` and ask every time for 
 |---|---|
 | Approval | Mutating tools carry MCP annotations (`readOnlyHint`, `destructiveHint`) and require a `reason`, which clients show when asking you to approve. |
 | Your identity only | Credentials come only from your Azure login, never from tool arguments. The assistant can reach exactly what your Azure RBAC allows, and names the target factory in every proposed change. |
-| Snapshots | Before any change, the current definition is stored in `ADF_MCP_HOME`. `back_*`, `forward_*` and `rollback_*` move through that history. |
+| Snapshots | Before a definition is changed, the current one is stored in `ADF_MCP_HOME`. `back_definition`, `forward_definition` and `rollback_definition` move through that history. |
 | Git-connected factories | Lakeward changes the live factory, not the repository, so ADF Studio's next publish can overwrite a change. When a factory is connected to Git, every definition it reads or changes comes with that warning, so the assistant can tell you before you approve. |
 | Audit log | One JSON line per tool call: tool, target, reason, outcome and timing. Definitions are recorded only as a fingerprint (the content is in the snapshot), errors only as type and code, and anything left is redacted, so secrets never reach the log. |
 | Read-only by default | Write tools are hidden and rejected until the server is started with `--allow-writes`. `--read-only` forces read-only in any case. |
 
-Recommended client settings: always allow read-only tools (`list_*`, `get_*`); ask every time for mutating tools (`create_*`, `update_*`, `rerun_*`, `cancel_*`, `start_*`, `stop_*`, `rollback_*`, `back_*`, `forward_*`).
+Recommended client settings: always allow read-only tools (`list_*`, `get_*`); ask every time for mutating tools (`create_*`, `update_*`, `rerun_*`, `cancel_*`, `start_*`, `stop_*`, `back_definition`, `forward_definition`, `rollback_definition`).
 
 Credential expiry, permission errors and platform outages are reported, never "fixed" by the assistant.
 
@@ -113,17 +113,21 @@ Grant the identity the server runs as the smallest role that covers what you use
 
 | Tools | Permissions |
 |---|---|
-| `list_factories` (lists only factories the login can see), `list_*`, `get_*` definitions, `get_pipeline_run_status`, `get_integration_runtime_status` | `Microsoft.DataFactory/factories/read`, `<kind>/read`, `pipelineruns/read`, `integrationruntimes/getstatus/read` |
-| `get_pipeline_run_history`, `list_pipeline_runs`, `get_activity_run_history`, `get_activity_run_error` | `querypipelineruns/action` |
+| `list_factories` (lists only factories the login can see), and every tool to look up its factory | `Microsoft.DataFactory/factories/read` |
+| Tools that list or get definitions | `<kind>/read` |
+| `get_pipeline_run_status` | `pipelineruns/read` |
+| `get_pipeline_run_history`, `list_pipeline_runs` | `querypipelineruns/action` |
+| `get_activity_run_history`, `get_activity_run_error` | `querypipelineruns/action`, `pipelineruns/queryactivityruns/action` |
 | `list_activity_runs`, `get_activity_run_io` | `pipelineruns/queryactivityruns/action` |
 | `get_trigger_run_history` | `querytriggerruns/action` |
 | `create_*`, `update_*_definition` | `<kind>/read`, `<kind>/write` |
-| `rollback_*`, `back_*`, `forward_*` | `<kind>/write`, and `<kind>/delete` when the target predates the resource |
+| `back_definition`, `forward_definition`, `rollback_definition` | `<kind>/read`, `<kind>/write`, and `<kind>/delete` when the target predates the resource |
 | `rerun_pipeline` · `cancel_pipeline_run` | `pipelines/createrun/action`, `pipelineruns/read` · `pipelineruns/cancel/action` |
-| `start_trigger`, `stop_trigger` | `triggers/start/action`, `triggers/stop/action` |
+| `start_trigger`, `stop_trigger` | `triggers/start/action`, `triggers/stop/action`, `triggers/read` |
 | `rerun_trigger_run`, `cancel_trigger_run` | `triggers/triggerruns/rerun/action`, `triggers/triggerruns/cancel/action` |
+| `list_integration_runtimes` · `get_integration_runtime_status` | `integrationruntimes/read` · `integrationruntimes/getstatus/read` |
 | `start_integration_runtime`, `stop_integration_runtime` | `integrationruntimes/start/action`, `integrationruntimes/stop/action`, `integrationruntimes/getstatus/read` |
-| `list_snapshots` | none (local files only) |
+| `list_snapshots` | nothing more (reads local files) |
 
 `<kind>` is `pipelines`, `triggers`, `datasets`, `linkedServices`, `dataflows` or `globalParameters`.
 
@@ -226,8 +230,8 @@ The tools that list runs return the newest 100 (`limit` goes up to 1,000) and sa
 | Tool | Type | What it's for |
 |---|---|---|
 | `list_datasets` | read-only | Factory-wide sweep — name, type, backing linked service. |
-| `create_dataset` | mutating | Create a brand-new dataset; fails if the name already exists. |
 | `get_dataset_definition_raw` | read-only | Full definition (schema, structure, linked-service ref, parameters) — the evidence for schema-drift diagnosis, and the editable input to `update_dataset_definition`. |
+| `create_dataset` | mutating | Create a brand-new dataset; fails if the name already exists. |
 | `update_dataset_definition` | mutating | Overwrite a dataset's full definition (e.g. correct a drifted schema). |
 
 </details>
@@ -238,8 +242,8 @@ The tools that list runs return the newest 100 (`limit` goes up to 1,000) and sa
 | Tool | Type | What it's for |
 |---|---|---|
 | `list_data_flows` | read-only | Factory-wide sweep — name and type (e.g. MappingDataFlow) for each. |
-| `create_data_flow` | mutating | Create a brand-new data flow; fails if the name already exists. |
 | `get_data_flow_definition` | read-only | Full Mapping Data Flow definition (sources, sinks, transformation script) — the only way to see inside the transformation graph itself. |
+| `create_data_flow` | mutating | Create a brand-new data flow; fails if the name already exists. |
 | `update_data_flow_definition` | mutating | Overwrite a data flow's full definition to apply a fix. |
 
 </details>
@@ -255,8 +259,8 @@ patches one key in/out, and writes the full set back, so siblings are never affe
 | Tool | Type | What it's for |
 |---|---|---|
 | `list_global_parameters` | read-only | Factory-wide sweep — name, type, value of every global parameter. |
-| `create_global_parameter` | mutating | Add a brand-new global parameter; fails if the name already exists. |
 | `get_global_parameter_definition_raw` | read-only | Full `{"type", "value"}` definition — the editable input to `update_global_parameter_definition`. |
+| `create_global_parameter` | mutating | Add a brand-new global parameter; fails if the name already exists. |
 | `update_global_parameter_definition` | mutating | Overwrite a global parameter's type/value (e.g. fix a stale connection string or flipped env flag). |
 
 </details>
@@ -281,7 +285,7 @@ Undo and redo for every resource type. Each takes a `resource_type` (`pipeline`,
 | Tool | Type | What it's for |
 |---|---|---|
 | `list_integration_runtimes` | read-only | Every integration runtime defined in the factory, with its type. |
-| `get_integration_runtime_status` | read-only | An IR's state — works for Azure, self-hosted, and Azure-SSIS types. For a self-hosted one also its machines: online or offline, version, last connection. |
+| `get_integration_runtime_status` | read-only | State of an integration runtime (IR) — works for Azure, self-hosted, and Azure-SSIS types. For a self-hosted one also its machines: online or offline, version, last connection. |
 | `start_integration_runtime` | mutating | Start a stopped **Azure-SSIS (managed)** IR. Does not work on self-hosted IRs — no remote-start API exists; that's human-only. |
 | `stop_integration_runtime` | mutating | Stop a running **Azure-SSIS** IR, which costs money while it runs. Cuts off packages running on it. |
 
@@ -290,13 +294,17 @@ Undo and redo for every resource type. Each takes a `resource_type` (`pipeline`,
 ## Module layout
 
 ```text
-server.py           entry point: stdio transport, target resolution, read-only filter, dispatch
+server.py           entry point: options, read-only filter, dispatch, stdio transport
+cli.py              the `lakeward adf` form of the command
+http_transport.py   HTTP mode: bearer token, Host and Origin checks
+tool_search.py      --tool-search: find_tools, run_read_tool, run_write_tool
 instructions.md     workflow instructions sent on connect
 auth.py             your Azure login (DefaultAzureCredential)
 audit.py            audit log
-tools/              tool implementations, one module per resource type
+tools/              tool implementations, one module per resource type, plus history.py
   factories.py      list_factories and per-call target resolution
-  _shared.py        client construction, wire-format conversion, input validation
-  _checkpoints.py   snapshot, rollback, back and forward engine
+  _shared.py        client construction, wire-format conversion, input validation, run queries
+  _versioned.py     create, update and history, shared by every resource type
+  _checkpoints.py   snapshot files and moving between them
 schemas/            MCP tool schemas, mirroring tools/
 ```
