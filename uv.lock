@@ -1,12 +1,12 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
     "python_full_version == '3.14.*' and platform_python_implementation != 'PyPy'",
     "python_full_version >= '3.14' and platform_python_implementation == 'PyPy'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'emscripten'",
-    "python_full_version < '3.12' or (python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'emscripten')",
+    "(python_full_version < '3.14' and sys_platform != 'emscripten') or (python_full_version < '3.12' and sys_platform == 'emscripten')",
 ]
 
 [[package]]
@@ -537,6 +537,7 @@ source = { editable = "." }
 dependencies = [
     { name = "azure-identity" },
     { name = "azure-mgmt-datafactory" },
+    { name = "jsonschema" },
     { name = "mcp" },
 ]
 
@@ -549,6 +550,7 @@ dev = [
 requires-dist = [
     { name = "azure-identity", specifier = ">=1.25.3" },
     { name = "azure-mgmt-datafactory", specifier = ">=6.1.0,<7" },
+    { name = "jsonschema", specifier = ">=4.20" },
     { name = "mcp", specifier = ">=1.28.1,<2" },
 ]
 

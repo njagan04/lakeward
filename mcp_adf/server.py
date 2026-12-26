@@ -12,7 +12,7 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, TextContent, Tool
 
-from mcp_adf import audit, schemas
+from mcp_adf import audit, schemas, tool_search
 
 # Auth is the ambient Azure login (auth.get_credential). No tool takes credentials, so a
 # caller can't pass any: an unknown argument is rejected before the tool runs.
@@ -28,15 +28,18 @@ def _env_flag(name: str) -> bool:
     return os.environ.get(name, "").lower() in ("1", "true", "yes")
 
 
-def _select_tools(read_only: bool) -> None:
+def _select_tools(read_only: bool, search: bool = False) -> None:
     """
     Read-only is the default: write tools are hidden and rejected unless the server is
     started with --allow-writes or ADF_MCP_ALLOW_WRITES=1. --read-only / ADF_MCP_READ_ONLY=1
     always wins, so a read-only deployment can't be opened up by one extra variable.
+    With `search`, clients see the search tools instead of these (see tool_search).
     """
-    global _TOOLS, _ANNOTATIONS
+    global _TOOLS, _ANNOTATIONS, _SEARCH
     _TOOLS = [t for t in schemas.TOOLS if t.annotations.readOnlyHint or not read_only]
     _ANNOTATIONS = {t.name: t.annotations for t in _TOOLS}
+    _SEARCH = search
+    server.instructions = (tool_search.INSTRUCTIONS if search else "") + _INSTRUCTIONS
 
 
 _ANNOTATED_TOOLS = {t.name: t for t in schemas.TOOLS}
@@ -49,7 +52,7 @@ def _read_only(allow_writes_flag: bool = False, read_only_flag: bool = False) ->
     return not (allow_writes_flag or _env_flag("ADF_MCP_ALLOW_WRITES"))
 
 
-_select_tools(_read_only())
+_select_tools(_read_only(), _env_flag("ADF_MCP_TOOL_SEARCH"))
 
 
 @server.list_tools()
@@ -59,7 +62,7 @@ async def list_tools() -> list[Tool]:
     # that comes sooner waits for the same import; if it fails, that call reports the error.
     if "mcp_adf.tools" not in sys.modules:
         threading.Thread(target=importlib.import_module, args=("mcp_adf.tools",), daemon=True).start()
-    return _TOOLS
+    return tool_search.listed(_TOOLS) if _SEARCH else _TOOLS
 
 
 def _log_call_best_effort(*args, **kwargs) -> None:
@@ -87,6 +90,12 @@ def _caller() -> str | None:
 
 @server.call_tool()
 async def call_tool(name: str, arguments: dict) -> CallToolResult:
+    if _SEARCH:
+        if name == tool_search.FIND.name:
+            found = tool_search.find(_TOOLS, arguments["query"])
+            return CallToolResult(content=[TextContent(type="text", text=json.dumps(found))])
+        # From here on it is the real tool's call: same write gate, same audit entry.
+        name, arguments = tool_search.unwrap(name, arguments, _ANNOTATED_TOOLS)
     if name not in _ANNOTATED_TOOLS:
         raise ValueError(f"Unknown tool: {name}")
     if name not in _ANNOTATIONS:
@@ -182,6 +191,11 @@ def main() -> None:
         "--read-only", action="store_true", help="expose only read-only tools (overrides --allow-writes)"
     )
     parser.add_argument(
+        "--tool-search",
+        action="store_true",
+        help="list three search tools instead of every tool, for clients without tool search of their own",
+    )
+    parser.add_argument(
         "--transport",
         choices=["stdio", "http"],
         default="stdio",
@@ -206,7 +220,7 @@ def main() -> None:
         help="allow a non-local --host because a TLS-terminating proxy sits in front",
     )
     args = parser.parse_args()
-    _select_tools(_read_only(args.allow_writes, args.read_only))
+    _select_tools(_read_only(args.allow_writes, args.read_only), args.tool_search or _env_flag("ADF_MCP_TOOL_SEARCH"))
     if args.transport == "http":
         from mcp_adf import http_transport
 

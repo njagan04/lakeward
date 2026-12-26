@@ -10,6 +10,7 @@ dependencies = [
     "mcp>=1.28.1,<2",  # 2.x renames annotation fields; upgrade separately
     "azure-mgmt-datafactory>=6.1.0,<7",  # tested major
     "azure-identity>=1.25.3",
+    "jsonschema>=4.20",  # already needed by mcp
 ]
 keywords = ["mcp", "model-context-protocol", "azure-data-factory", "databricks", "microsoft-fabric", "synapse", "dbt", "data-engineering", "dataops"]
 

@@ -28,11 +28,18 @@ SERVER = ["-W", "ignore", "-m", "mcp_adf.server"]
 class Smoke:
     def __init__(self, session: ClientSession):
         self.session, self.target, self.failures = session, {}, 0
+        self.run_with: dict[str, str] | None = None  # tool -> its runner, with --tool-search
 
     async def call(self, tool: str, *, expect_error: str | None = None, show=None, **args) -> dict:
         """Calls a tool and prints one line. `expect_error` is the refusal the call must get."""
         start = time.perf_counter()
-        result = await self.session.call_tool(tool, {**self.target, **args})
+        name, arguments = tool, {**self.target, **args}
+        if self.run_with is not None:
+            if tool not in self.run_with:
+                found = json.loads((await self.session.call_tool("find_tools", {"query": tool})).content[0].text)
+                self.run_with |= {t["tool_name"]: t["run_with"] for t in found["tools"]}
+            name, arguments = self.run_with[tool], {"tool_name": tool, "arguments": arguments}
+        result = await self.session.call_tool(name, arguments)
         ms = (time.perf_counter() - start) * 1000
         text = result.content[0].text if result.content else ""
         try:
@@ -178,16 +185,21 @@ async def main() -> int:
     parser = argparse.ArgumentParser(description="Smoke test against a real Data Factory.")
     parser.add_argument("--factory", help="factory for the read-only part (default: ADF_FACTORY_NAME, else the first)")
     parser.add_argument("--write-factory", help="scratch factory to create and delete a test pipeline in")
+    parser.add_argument("--tool-search", action="store_true", help="run every call through the search tools")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as home:  # never the user's own history and audit log
         env = {**os.environ, "ADF_MCP_HOME": home, "ADF_MCP_ALLOW_WRITES": "1" if args.write_factory else ""}
-        server = StdioServerParameters(command=sys.executable, args=SERVER, env=env)
+        server = StdioServerParameters(
+            command=sys.executable, args=SERVER + ["--tool-search"] * args.tool_search, env=env
+        )
         start = time.perf_counter()
         async with stdio_client(server) as streams, ClientSession(*streams) as session:
             await session.initialize()
             tools = (await session.list_tools()).tools
             print(f"      server ready in {(time.perf_counter() - start) * 1000:.0f} ms, {len(tools)} tools")
             smoke = Smoke(session)
+            if args.tool_search:
+                smoke.run_with = {}
             await read_only(smoke, args.factory or args.write_factory)
             if args.write_factory and not smoke.failures:  # don't write when reading already fails
                 await write_cycle(smoke, args.write_factory)

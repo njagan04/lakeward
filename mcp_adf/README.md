@@ -62,6 +62,7 @@ Every tool accepts optional `factory_name`, `resource_group` and `subscription_i
 | `AZURE_SUBSCRIPTION_ID` | Default subscription |
 | `--allow-writes` or `ADF_MCP_ALLOW_WRITES=1` | Also expose the tools that change the factory. Off by default |
 | `--read-only` or `ADF_MCP_READ_ONLY=1` | Force read-only even if writes are allowed elsewhere |
+| `--tool-search` or `ADF_MCP_TOOL_SEARCH=1` | List three search tools instead of all of them. Off by default, see [Tool search](#tool-search) |
 | `ADF_MCP_HOME` | Directory for the audit log and rollback snapshots. Default `~/.lakeward/adf` |
 | `--transport http` | Serve MCP over HTTP at `/mcp` instead of stdio (self-hosting). See the root README |
 | `--host`, `--port` | HTTP address, default `127.0.0.1:8765`. A non-local host needs `--behind-tls-proxy` |
@@ -69,6 +70,18 @@ Every tool accepts optional `factory_name`, `resource_group` and `subscription_i
 | `ADF_MCP_HTTP_TOKEN` | Bearer token for HTTP mode (32+ characters). Otherwise one is created in `ADF_MCP_HOME/http-token`, readable only by you |
 
 The old `ADF_TENANT_ID`, `ADF_CLIENT_ID`, `ADF_CLIENT_SECRET` and `ADF_SUBSCRIPTION_ID` variables are no longer read; the server refuses to start while they are set and names the `AZURE_*` variable to use instead.
+
+### Tool search
+
+With writes on, the server lists 47 tools, and some clients load all of them into the model's context. Many clients search tools themselves (Claude Code does by default): leave this off for them. For the others, `--tool-search` makes the server do it. The model then sees three tools:
+
+| Tool | What it does |
+|---|---|
+| `find_tools` | Returns the best matches for a task, with their arguments. The model picks one |
+| `run_read_tool` | Runs a tool that only reads |
+| `run_write_tool` | Runs a tool that changes the factory. Missing while the server is read-only |
+
+Reads and writes stay separate, so allow `run_read_tool` and ask every time for `run_write_tool`. The approval then shows the real tool as an argument, not as the tool's name, so a rule can't allow just one write tool. The read-only default, required reasons, snapshots and the audit log work the same.
 
 ## Safety
 
