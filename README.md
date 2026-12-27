@@ -17,7 +17,7 @@ with a snapshot before every change and your approval on every write.
 
 <img src="https://raw.githubusercontent.com/njagan04/lakeward/main/.github/assets/lakeward-intro.webp" alt="Lakeward in 29 seconds: an outside edit breaks prod, the agent finds the real error, you approve the fix, and every change can be undone" width="860">
 
-[Install](#install) · [What it does](#what-it-does) · [How changes stay safe](#what-happens-when-it-changes-something) · [Tools](https://github.com/njagan04/lakeward/blob/main/mcp_adf/README.md) · [Contributing](https://github.com/njagan04/lakeward/blob/main/CONTRIBUTING.md)
+[Install](#install) · [What it does](#what-it-does) · [How changes stay safe](#what-happens-when-it-changes-something) · [Tools](https://github.com/njagan04/lakeward/blob/main/mcp_adf/README.md) · [Changelog](https://github.com/njagan04/lakeward/blob/main/CHANGELOG.md)
 
 </div>
 
@@ -113,8 +113,6 @@ The [ADF README](https://github.com/njagan04/lakeward/blob/main/mcp_adf/README.m
 - If the factory is connected to Git, it says so first: a change to the live factory also has to go into the repository, or the next publish overwrites it.
 - Every call goes into a local audit log: what was done and why, never secrets or data.
 
-The rules every Lakeward server follows are written down in [CONTRIBUTING.md](https://github.com/njagan04/lakeward/blob/main/CONTRIBUTING.md#the-server-contract).
-
 ## Using it from your own code
 
 It's a normal MCP server, so any MCP client library can drive it over stdio:
@@ -137,9 +135,3 @@ lakeward-adf --transport http   # http://127.0.0.1:8765/mcp, token in ~/.lakewar
 ```
 
 It only listens on localhost. To serve it on another address, put a TLS proxy in front and pass `--host`, `--allowed-host` and `--behind-tls-proxy`. Read [HTTP mode in SECURITY.md](https://github.com/njagan04/lakeward/blob/main/SECURITY.md#http-mode) first: anyone with the token can do everything the server can.
-
-## Contributing
-
-Issues and pull requests are welcome; [CONTRIBUTING.md](https://github.com/njagan04/lakeward/blob/main/CONTRIBUTING.md) has the setup. Security reports go through [SECURITY.md](https://github.com/njagan04/lakeward/blob/main/SECURITY.md). Release notes are in [CHANGELOG.md](https://github.com/njagan04/lakeward/blob/main/CHANGELOG.md).
-
-MIT licensed.
