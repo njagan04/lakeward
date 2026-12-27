@@ -5,9 +5,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from lakeward_adf.tools import _checkpoints as cp
 from lakeward_adf.tools import _versioned, history
 from lakeward_adf.tools import linked_services as ls
+from lakeward_core import checkpoints as cp
+from lakeward_core import state
 
 MASKED = {
     "type": "AzureSqlDatabase",
@@ -24,7 +25,7 @@ class MaskedSecretTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         for patcher in (
-            mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name)),
+            mock.patch.object(state, "DIR", Path(tmp.name)),
             mock.patch.object(ls, "_client"),
             # the shared history tools call the same client
             mock.patch.object(_versioned, "_client", new_callable=lambda: ls._client),
@@ -41,7 +42,7 @@ class MaskedSecretTest(unittest.TestCase):
         self.assertEqual(ls._masked_secrets(real), [])
 
     def test_rollback_to_masked_snapshot_changes_nothing(self):
-        cp._push_snapshot("linkedservice", "f1", "sql", definition=MASKED, reason="t", state_name="initial")
+        cp.push_snapshot("linkedservice", "f1", "sql", definition=MASKED, reason="t", state_name="initial")
         result = history.rollback_definition("linked_service", "sql", **TARGET, reason="undo", state_name="initial")
         self.assertEqual(result["error"], "masked_secret")
         self.client.linked_services.create_or_update.assert_not_called()
@@ -54,8 +55,8 @@ class MaskedSecretTest(unittest.TestCase):
         self.client.linked_services.create_or_update.assert_not_called()
 
     def test_back_to_masked_snapshot_changes_nothing(self):
-        cp._push_snapshot("linkedservice", "f1", "sql", definition=MASKED, reason="t", state_name="a")
-        cp._push_snapshot("linkedservice", "f1", "sql", definition={"type": "X"}, reason="t", state_name="b")
+        cp.push_snapshot("linkedservice", "f1", "sql", definition=MASKED, reason="t", state_name="a")
+        cp.push_snapshot("linkedservice", "f1", "sql", definition={"type": "X"}, reason="t", state_name="b")
         self.client.linked_services.get.return_value.serialize.return_value = {"properties": {"type": "X"}}
         result = history.back_definition("linked_service", "sql", **TARGET, reason="undo")
         self.assertEqual(result["error"], "masked_secret")

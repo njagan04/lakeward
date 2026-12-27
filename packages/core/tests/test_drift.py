@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from lakeward_adf.tools import _checkpoints as cp
+from lakeward_core import checkpoints as cp
+from lakeward_core import state
 
 KIND, FACTORY, NAME = "pipeline", "f1", "load_sales"
 A = {"activities": [{"name": "a"}]}
@@ -17,15 +18,15 @@ class DriftTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        patcher = mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name))
+        patcher = mock.patch.object(state, "DIR", Path(tmp.name))
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def push(self, definition, name):
-        cp._push_snapshot(KIND, FACTORY, NAME, definition=definition, reason="t", state_name=name)
+        cp.push_snapshot(KIND, FACTORY, NAME, definition=definition, reason="t", state_name=name)
 
     def names(self):
-        return [e["state_name"] for e in cp._list_snapshots(KIND, FACTORY, NAME)]
+        return [e["state_name"] for e in cp.list_snapshots(KIND, FACTORY, NAME)]
 
     def test_no_history_records_nothing(self):
         cp._record_drift(KIND, FACTORY, NAME, STUDIO_EDIT)
@@ -45,7 +46,7 @@ class DriftTest(unittest.TestCase):
     def test_outside_delete_is_recorded(self):
         self.push(A, "a")
         cp._record_drift(KIND, FACTORY, NAME, None)
-        self.assertEqual(cp._list_snapshots(KIND, FACTORY, NAME)[-1]["action"], "create")
+        self.assertEqual(cp.list_snapshots(KIND, FACTORY, NAME)[-1]["action"], "create")
 
     def test_compares_with_the_cursor_not_the_newest(self):
         self.push(A, "a")
@@ -56,13 +57,13 @@ class DriftTest(unittest.TestCase):
 
     def test_baseline_records_drift_on_update(self):
         self.push(A, "a")
-        cp._ensure_baseline(KIND, FACTORY, NAME, STUDIO_EDIT, reason="update")
+        cp.ensure_baseline(KIND, FACTORY, NAME, STUDIO_EDIT, reason="update")
         self.assertEqual(self.names(), ["a", "outside-edit"])
 
     def test_back_keeps_the_outside_edit(self):
         self.push(A, "a")
         applied = []
-        result = cp._navigate(
+        result = cp.navigate(
             KIND,
             FACTORY,
             NAME,

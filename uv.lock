@@ -13,6 +13,7 @@ resolution-markers = [
 members = [
     "lakeward",
     "lakeward-adf",
+    "lakeward-core",
 ]
 
 [[package]]
@@ -562,14 +563,27 @@ source = { editable = "packages/adf" }
 dependencies = [
     { name = "azure-identity" },
     { name = "azure-mgmt-datafactory" },
-    { name = "jsonschema" },
-    { name = "mcp" },
+    { name = "lakeward-core" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "azure-identity", specifier = ">=1.25.3" },
     { name = "azure-mgmt-datafactory", specifier = ">=6.1.0,<7" },
+    { name = "lakeward-core", editable = "packages/core" },
+]
+
+[[package]]
+name = "lakeward-core"
+version = "0.2.0"
+source = { editable = "packages/core" }
+dependencies = [
+    { name = "jsonschema" },
+    { name = "mcp" },
+]
+
+[package.metadata]
+requires-dist = [
     { name = "jsonschema", specifier = ">=4.20" },
     { name = "mcp", specifier = ">=1.30,<2" },
 ]

@@ -1,0 +1,23 @@
+[project]
+name = "lakeward-core"
+version = "0.2.0"
+description = "Shared parts of the Lakeward MCP servers: audit log, undo history, tool search, HTTP mode."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=1.30,<2",  # 1.30 limits HTTP sessions and ends idle ones; 2.x renames annotation fields
+    "jsonschema>=4.20",  # already needed by mcp
+]
+
+[project.urls]
+Repository = "https://github.com/njagan04/lakeward"
+
+[build-system]
+requires = ["uv_build==0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "lakeward_core"
+module-root = ""

@@ -10,8 +10,9 @@ from unittest import mock
 from azure.core.exceptions import ResourceNotFoundError
 
 from lakeward_adf import schemas
-from lakeward_adf.tools import _checkpoints as cp
 from lakeward_adf.tools import _versioned, datasets, history, pipelines
+from lakeward_core import checkpoints as cp
+from lakeward_core import state
 
 DEFINITION = {"type": "Json", "linkedServiceName": {"referenceName": "ls", "type": "LinkedServiceReference"}}
 TARGET = dict(factory_name="f1", subscription_id="s", resource_group="rg")
@@ -22,7 +23,7 @@ class VersionedTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         for patcher in (
-            mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name)),
+            mock.patch.object(state, "DIR", Path(tmp.name)),
             mock.patch.object(_versioned, "_client"),
         ):
             patcher.start()
@@ -32,7 +33,7 @@ class VersionedTest(unittest.TestCase):
         self.ops.create_or_update.side_effect = lambda rg, f, n, resource: resource
 
     def states(self):
-        return [e["state_name"] for e in cp._list_snapshots("dataset", "f1", "d1")]
+        return [e["state_name"] for e in cp.list_snapshots("dataset", "f1", "d1")]
 
     def test_refused_create_leaves_no_history(self):
         ops = _versioned._client.return_value.pipelines
@@ -41,7 +42,7 @@ class VersionedTest(unittest.TestCase):
         result = pipelines.create_pipeline(pipeline_name="p1", **TARGET, definition=miscased, reason="r")
         self.assertIn("error", result)
         ops.create_or_update.assert_not_called()
-        self.assertEqual(cp._list_snapshots("pipeline", "f1", "p1"), [])
+        self.assertEqual(cp.list_snapshots("pipeline", "f1", "p1"), [])
 
     def test_create_takes_a_studio_export_and_records_two_states(self):
         result = datasets.create_dataset(
@@ -95,7 +96,7 @@ class VersionedTest(unittest.TestCase):
             ThreadPoolExecutor(6) as pool,
         ):
             list(pool.map(change, range(1, 7)))
-        entries = cp._list_snapshots("dataset", "f1", "d1")
+        entries = cp.list_snapshots("dataset", "f1", "d1")
         self.assertEqual([e["sequence"] for e in entries], list(range(1, 8)))  # the initial state and six changes
         self.assertNotIn("outside-edit", self.states())
         self.assertEqual(entries[-1]["hash"], cp._hash_definition(live))
@@ -108,8 +109,8 @@ class VersionedTest(unittest.TestCase):
         offered = next(t for t in schemas.TOOLS if t.name == "back_definition").inputSchema["properties"]
         self.assertEqual(offered["resource_type"]["enum"], list(history._KINDS))
         for resource_type, kind in history._KINDS.items():
-            for state in ("one", "two"):
-                cp._push_snapshot(kind.key, "f1", "x", definition={"v": state}, reason="r", state_name=state)
+            for saved in ("one", "two"):
+                cp.push_snapshot(kind.key, "f1", "x", definition={"v": saved}, reason="r", state_name=saved)
             with (
                 self.subTest(resource_type),
                 mock.patch.object(kind, "read", return_value={"v": "two"}),

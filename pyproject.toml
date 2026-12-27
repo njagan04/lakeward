@@ -22,6 +22,7 @@ members = ["packages/*"]
 
 [tool.uv.sources]
 lakeward-adf = { workspace = true }
+lakeward-core = { workspace = true }
 
 [dependency-groups]
 dev = ["ruff>=0.9"]

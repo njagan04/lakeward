@@ -8,9 +8,10 @@ from unittest import mock
 
 from azure.core.exceptions import HttpResponseError
 
-from lakeward_adf.tools import _checkpoints as cp
 from lakeward_adf.tools import _versioned, history
 from lakeward_adf.tools import global_parameters as gp
+from lakeward_core import checkpoints as cp
+from lakeward_core import state
 
 TARGET = dict(factory_name="f1", subscription_id="s", resource_group="rg")
 LIVE = {"env": {"type": "String", "value": "prod"}, "db_host": {"type": "String", "value": "a"}}
@@ -25,7 +26,7 @@ class GlobalParameterEtagTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         for patcher in (
-            mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name)),
+            mock.patch.object(state, "DIR", Path(tmp.name)),
             mock.patch.object(gp, "_client"),
             # the shared history tools call the same client
             mock.patch.object(_versioned, "_client", new_callable=lambda: gp._client),
@@ -77,7 +78,7 @@ class GlobalParameterEtagTest(unittest.TestCase):
         self.client.global_parameters.create_or_update.side_effect = error
         result = self.update()
         self.assertEqual(result["error"], "conflict")
-        names = [e["state_name"] for e in cp._list_snapshots("globalparameter", "f1", "env")]
+        names = [e["state_name"] for e in cp.list_snapshots("globalparameter", "f1", "env")]
         self.assertEqual(names, ["initial"])  # the baseline, but no "updated" checkpoint
 
     def test_never_deletes_without_an_etag(self):

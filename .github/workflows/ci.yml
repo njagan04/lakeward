@@ -27,6 +27,7 @@ jobs:
         run: |
           export HOME="$(mktemp -d)"
           .venv/bin/python -W ignore -m unittest discover -s tests -v
+          .venv/bin/python -W ignore -m unittest discover -s packages/core/tests -v
           .venv/bin/python -W ignore -m unittest discover -s packages/adf/tests -v
           test ! -e "$HOME/.lakeward" || { echo "tests wrote to ~/.lakeward"; exit 1; }
 
@@ -49,5 +50,6 @@ jobs:
           home="$(mktemp -d)"
           export USERPROFILE="$(cygpath -w "$home")"
           .venv/Scripts/python -W ignore -m unittest discover -s tests -v
+          .venv/Scripts/python -W ignore -m unittest discover -s packages/core/tests -v
           .venv/Scripts/python -W ignore -m unittest discover -s packages/adf/tests -v
           test ! -e "$home/.lakeward" || { echo "tests wrote to ~/.lakeward"; exit 1; }

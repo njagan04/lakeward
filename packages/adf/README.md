@@ -294,16 +294,20 @@ Undo and redo for every resource type. Each takes a `resource_type` (`pipeline`,
 ## Module layout
 
 ```text
-server.py           entry point: options, read-only filter, dispatch, stdio transport
-http_transport.py   HTTP mode: bearer token, Host and Origin checks
-tool_search.py      --tool-search: find_tools, run_read_tool, run_write_tool
+server.py           entry point: what is specific to ADF, handed to lakeward-core
 instructions.md     workflow instructions sent on connect
 auth.py             your Azure login (DefaultAzureCredential)
-audit.py            audit log
 tools/              tool implementations, one module per resource type, plus history.py
   factories.py      list_factories and per-call target resolution
   _shared.py        client construction, wire-format conversion, input validation, run queries
   _versioned.py     create, update and history, shared by every resource type
-  _checkpoints.py   snapshot files and moving between them
 schemas/            MCP tool schemas, mirroring tools/
+
+packages/core/lakeward_core/, shared by every platform:
+server.py           options, read-only filter, dispatch, stdio transport
+http_transport.py   HTTP mode: bearer token, Host and Origin checks
+tool_search.py      --tool-search: find_tools, run_read_tool, run_write_tool
+audit.py            audit log and redaction
+checkpoints.py      snapshot files and moving between them
+state.py            the platform's name, settings and state folder
 ```

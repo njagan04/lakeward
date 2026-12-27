@@ -23,20 +23,21 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from lakeward_core import state
+
 logger = logging.getLogger(__name__)
 
-TOKEN_ENV = "ADF_MCP_HTTP_TOKEN"
 _MIN_TOKEN_LENGTH = 32
 
 
 def load_or_create_token(state_dir: Path) -> tuple[str, Path | None]:
     """
-    The bearer token: ADF_MCP_HTTP_TOKEN if set, else the one saved in the state folder,
+    The bearer token: <NAME>_MCP_HTTP_TOKEN if set, else the one saved in the state folder,
     else a new random one saved there, readable only by the current user. Returns
     (token, path it was created at). Refuses to start on a missing, empty or short token.
     """
-    if token := os.environ.get(TOKEN_ENV):
-        _check_token(token, TOKEN_ENV)
+    if token := os.environ.get(state.variable("HTTP_TOKEN")):
+        _check_token(token, state.variable("HTTP_TOKEN"))
         return token, None
     path = state_dir / "http-token"
     if path.exists():
@@ -58,7 +59,7 @@ def _private_file(path: Path, content: str):
     private folder, so it is owner-only from the moment it exists, and is gone afterwards
     unless the caller moved it.
     """
-    refuse = f"lakeward-adf: couldn't restrict {path} to the current user. Set {TOKEN_ENV} instead."
+    refuse = f"lakeward-{state.NAME}: couldn't restrict {path} to the current user. Set {state.variable('HTTP_TOKEN')} instead."
     folder = path.parent / f".http-token-{secrets.token_hex(4)}"
     folder.mkdir(mode=0o700)
     try:
@@ -92,8 +93,8 @@ def _check_private(path: Path) -> None:
         private = info.st_uid == os.getuid() and not info.st_mode & 0o077
     if not private:
         sys.exit(
-            f"lakeward-adf: {path} belongs to, or can be opened by, another user. Delete it to get "
-            f"a new private token, or set {TOKEN_ENV}."
+            f"lakeward-{state.NAME}: {path} belongs to, or can be opened by, another user. Delete it to get "
+            f"a new private token, or set {state.variable('HTTP_TOKEN')}."
         )
 
 
@@ -123,7 +124,7 @@ def _windows_security(path: Path) -> tuple[str, str]:
 
 def _check_token(token: str, source: str) -> None:
     if len(token) < _MIN_TOKEN_LENGTH:
-        sys.exit(f"lakeward-adf: the HTTP token from {source} must be at least {_MIN_TOKEN_LENGTH} characters")
+        sys.exit(f"lakeward-{state.NAME}: the HTTP token from {source} must be at least {_MIN_TOKEN_LENGTH} characters")
 
 
 def _owner_only(target: Path) -> bool:
@@ -217,7 +218,7 @@ def check_bind(host: str, behind_tls_proxy: bool) -> None:
     """Plain HTTP never leaves the machine: another address needs a TLS proxy in front."""
     if not is_loopback(host) and not behind_tls_proxy:
         sys.exit(
-            f"lakeward-adf: refusing to serve plain HTTP on {host}. Put a TLS-terminating proxy "
+            f"lakeward-{state.NAME}: refusing to serve plain HTTP on {host}. Put a TLS-terminating proxy "
             "(nginx, Caddy, Azure App Service, ...) in front and add --behind-tls-proxy, or "
             "keep the default 127.0.0.1."
         )
@@ -236,9 +237,10 @@ def serve(
     check_bind(host, behind_tls_proxy)
     token, created = load_or_create_token(state_dir)
     if created:
-        print(f"lakeward-adf: new HTTP token saved to {created}", file=sys.stderr)
+        print(f"lakeward-{state.NAME}: new HTTP token saved to {created}", file=sys.stderr)
     print(
-        f"lakeward-adf: MCP over HTTP at http://{host}:{port}/mcp (send Authorization: Bearer <token>)", file=sys.stderr
+        f"lakeward-{state.NAME}: MCP over HTTP at http://{host}:{port}/mcp (send Authorization: Bearer <token>)",
+        file=sys.stderr,
     )
     app = build_app(server, token, security_settings(port, list(allowed_hosts)))
     # Behind a proxy, take the client address from X-Forwarded-For (uvicorn trusts it only

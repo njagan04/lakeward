@@ -10,8 +10,8 @@ from unittest import mock
 
 from starlette.testclient import TestClient
 
-from lakeward_adf import audit, http_transport
-from lakeward_adf.server import server
+from lakeward_adf.server import app
+from lakeward_core import http_transport, state
 
 TOKEN = "t" * 40
 INIT = {
@@ -26,7 +26,7 @@ AUTH = {**HEADERS, "Authorization": f"Bearer {TOKEN}"}
 
 def client(extra_hosts=(), base_url="http://127.0.0.1:8765"):
     security = http_transport.security_settings(8765, list(extra_hosts))
-    return TestClient(http_transport.build_app(server, TOKEN, security), base_url=base_url)
+    return TestClient(http_transport.build_app(app.server, TOKEN, security), base_url=base_url)
 
 
 class AuthTest(unittest.TestCase):
@@ -73,7 +73,7 @@ class HostTest(unittest.TestCase):
 
 class AuditTest(unittest.TestCase):
     def test_audit_records_the_caller_address(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(audit, "_LOG_DIR", Path(tmp)), client() as c:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(state, "DIR", Path(tmp)), client() as c:
             r = c.post("/mcp", json=INIT, headers=AUTH)
             session = {**AUTH, "mcp-session-id": r.headers["mcp-session-id"], "mcp-protocol-version": "2025-06-18"}
             c.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=session)
@@ -96,7 +96,7 @@ class TokenTest(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, {}, clear=False)
         patcher.start()
         self.addCleanup(patcher.stop)
-        os.environ.pop(http_transport.TOKEN_ENV, None)
+        os.environ.pop("ADF_MCP_HTTP_TOKEN", None)
 
     def test_token_is_created_once_and_reused(self):
         first, created = http_transport.load_or_create_token(self.state)
@@ -145,7 +145,7 @@ class TokenTest(unittest.TestCase):
             self.refused()
 
     def test_token_from_environment(self):
-        os.environ[http_transport.TOKEN_ENV] = TOKEN
+        os.environ["ADF_MCP_HTTP_TOKEN"] = TOKEN
         self.assertEqual(http_transport.load_or_create_token(self.state), (TOKEN, None))
 
     def test_empty_or_short_token_file_refuses_to_start(self):
@@ -169,7 +169,7 @@ class TokenTest(unittest.TestCase):
         self.assertEqual([p.name for p in self.state.iterdir()], ["http-token"])
 
     def test_short_token_refuses_to_start(self):
-        os.environ[http_transport.TOKEN_ENV] = "short"
+        os.environ["ADF_MCP_HTTP_TOKEN"] = "short"
         with self.assertRaises(SystemExit):
             http_transport.load_or_create_token(self.state)
 

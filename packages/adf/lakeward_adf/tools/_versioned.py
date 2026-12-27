@@ -6,8 +6,8 @@ back, forward. One engine; each kind is a `Kind` naming its SDK model and tool a
 import functools
 import threading
 
-from lakeward_adf.tools._checkpoints import _ensure_baseline, _list_snapshots, _navigate, _push_snapshot, _snapshot_dir
 from lakeward_adf.tools._shared import _client, _live, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict
+from lakeward_core.checkpoints import ensure_baseline, list_snapshots, navigate, push_snapshot, snapshot_dir
 
 
 class Kind:
@@ -95,12 +95,12 @@ def create(
     target = (_client(subscription_id), resource_group, factory_name, name, {})
     if kind.read(*target) is not None:
         return {"error": f"{kind.noun}_already_exists", kind.arg: name}
-    _snapshot_dir(kind.key, factory_name, name)  # a name history can't store is refused before Azure is touched
+    snapshot_dir(kind.key, factory_name, name)  # a name history can't store is refused before Azure is touched
     error, created = kind.write(*target, _unwrapped(definition))
     if error:
         return error
     # Recorded only once the create succeeded, so a refused create leaves no history.
-    _push_snapshot(
+    push_snapshot(
         kind.key,
         factory_name,
         name,
@@ -110,7 +110,7 @@ def create(
         state_name="before-creation",
         action="create",
     )
-    saved = _push_snapshot(
+    saved = push_snapshot(
         kind.key,
         factory_name,
         name,
@@ -144,11 +144,11 @@ def update(
     current = kind.read(*target)
     if current is None:
         return {"error": f"{kind.noun}_not_found", kind.arg: name}
-    _ensure_baseline(kind.key, factory_name, name, current, reason)
+    ensure_baseline(kind.key, factory_name, name, current, reason)
     error, updated = kind.write(*target, _unwrapped(definition))
     if error:
         return error
-    saved = _push_snapshot(
+    saved = push_snapshot(
         kind.key,
         factory_name,
         name,
@@ -168,7 +168,7 @@ def update(
 
 
 def snapshots(kind: Kind, name: str, factory_name: str, subscription_id: str, resource_group: str) -> dict:
-    return {kind.arg: name, "states": _list_snapshots(kind.key, factory_name, name)}
+    return {kind.arg: name, "states": list_snapshots(kind.key, factory_name, name)}
 
 
 @_one_at_a_time
@@ -185,7 +185,7 @@ def move(
 ) -> dict:
     """rollback (to `state_name`), back or forward (one step in `direction`)."""
     target = (_client(subscription_id), resource_group, factory_name, name, {})
-    return _navigate(
+    return navigate(
         kind.key,
         factory_name,
         name,

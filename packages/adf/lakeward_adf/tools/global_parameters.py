@@ -10,7 +10,7 @@ from lakeward_adf.tools._versioned import Kind, tools
 # not as separate ADF resources. Every tool below therefore reads/writes the whole
 # "default" resource and patches a single key in/out of its properties dict; there is no
 # such thing as creating or deleting just one parameter's resource in isolation. The local
-# checkpoint/rollback history in _checkpoints.py is unaffected by this — it's keyed by
+# checkpoint/rollback history in lakeward_core is unaffected by this — it's keyed by
 # (factory_name, global_parameter_name) purely for this codebase's own bookkeeping,
 # independent of what the real Azure resource is named.
 _DEFAULT_RESOURCE_NAME = "default"

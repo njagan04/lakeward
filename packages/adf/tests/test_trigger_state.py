@@ -8,8 +8,9 @@ from unittest import mock
 
 from azure.mgmt.datafactory.models import TriggerResource
 
-from lakeward_adf.tools import _checkpoints as cp
 from lakeward_adf.tools import _versioned, triggers
+from lakeward_core import checkpoints as cp
+from lakeward_core import state
 
 DEFINITION = {
     "type": "ScheduleTrigger",
@@ -27,7 +28,7 @@ class TriggerStateTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         for patcher in (
-            mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name)),
+            mock.patch.object(state, "DIR", Path(tmp.name)),
             mock.patch.object(triggers, "_client"),
             # the shared history tools call the same client
             mock.patch.object(_versioned, "_client", new_callable=lambda: triggers._client),
@@ -38,7 +39,7 @@ class TriggerStateTest(unittest.TestCase):
 
     def test_start_then_update_records_no_outside_edit(self):
         # Created (stored as Stopped), then started outside any edit.
-        cp._push_snapshot(
+        cp.push_snapshot(
             "trigger",
             "f1",
             "nightly",
@@ -62,20 +63,20 @@ class TriggerStateTest(unittest.TestCase):
             change_summary="every 2 days",
         )
         self.assertNotIn("error", result)
-        names = [e["state_name"] for e in cp._list_snapshots("trigger", "f1", "nightly")]
+        names = [e["state_name"] for e in cp.list_snapshots("trigger", "f1", "nightly")]
         self.assertNotIn("outside-edit", names)
 
     def test_start_and_stop_wait_and_report_the_new_state(self):
-        for tool, begin, state in (
+        for tool, begin, expected in (
             (triggers.start_trigger, "begin_start", "Started"),
             (triggers.stop_trigger, "begin_stop", "Stopped"),
         ):
-            self.client.triggers.get.return_value = NS(properties=NS(runtime_state=state))
+            self.client.triggers.get.return_value = NS(properties=NS(runtime_state=expected))
             result = tool(
                 trigger_name="nightly", factory_name="f1", subscription_id="s", resource_group="rg", reason="r"
             )
             getattr(self.client.triggers, begin).return_value.result.assert_called()
-            self.assertEqual(result, {"name": "nightly", "reason": "r", "runtime_state": state})
+            self.assertEqual(result, {"name": "nightly", "reason": "r", "runtime_state": expected})
 
     def test_what_get_trigger_returns_can_be_written_back_whole(self):
         live = {

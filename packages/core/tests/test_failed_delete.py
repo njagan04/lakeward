@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from lakeward_adf.tools import _checkpoints as cp
+from lakeward_core import checkpoints as cp
+from lakeward_core import state
 
 KIND, FACTORY, NAME = "globalparameter", "f1", "env"
 
@@ -14,18 +15,18 @@ class FailedDeleteTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        patcher = mock.patch.object(cp, "_SNAPSHOT_DIR", Path(tmp.name))
+        patcher = mock.patch.object(state, "DIR", Path(tmp.name))
         patcher.start()
         self.addCleanup(patcher.stop)
-        cp._push_snapshot(
+        cp.push_snapshot(
             KIND, FACTORY, NAME, definition=None, reason="t", state_name="before-creation", action="create"
         )
-        cp._push_snapshot(
+        cp.push_snapshot(
             KIND, FACTORY, NAME, definition={"type": "String", "value": "x"}, reason="t", state_name="created"
         )
 
     def back(self, delete_fn):
-        return cp._navigate(
+        return cp.navigate(
             KIND,
             FACTORY,
             NAME,
@@ -39,7 +40,7 @@ class FailedDeleteTest(unittest.TestCase):
         )
 
     def cursor(self):
-        return cp._read_cursor(KIND, FACTORY, NAME, cp._list_snapshots(KIND, FACTORY, NAME))
+        return cp._read_cursor(KIND, FACTORY, NAME, cp.list_snapshots(KIND, FACTORY, NAME))
 
     def test_failed_delete_reports_the_error_and_keeps_the_cursor(self):
         result = self.back(lambda: {"error": "rejected"})

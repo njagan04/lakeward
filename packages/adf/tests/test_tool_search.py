@@ -7,7 +7,9 @@ from unittest import mock
 
 from mcp.types import CallToolRequest, CallToolRequestParams
 
-from lakeward_adf import schemas, server, tool_search
+from lakeward_adf import schemas
+from lakeward_adf.server import app as server
+from lakeward_core import tool_search
 
 TARGET = {"factory_name": "f1x", "resource_group": "rg", "subscription_id": "00000000-0000-0000-0000-000000000001"}
 QUESTIONS = {
@@ -38,7 +40,7 @@ QUESTIONS = {
 
 class FindTest(unittest.TestCase):
     def names(self, query, tools=schemas.TOOLS):
-        return [t["tool_name"] for t in tool_search.find(tools, query)["tools"]]
+        return [t["tool_name"] for t in tool_search.find(tools, query, server.synonyms)["tools"]]
 
     def test_everyday_questions_find_their_tool(self):
         for question, tool in QUESTIONS.items():
@@ -51,16 +53,16 @@ class FindTest(unittest.TestCase):
                 self.assertEqual(self.names(tool.name)[0], tool.name)
 
     def test_no_match_lists_the_names(self):
-        self.assertEqual(len(tool_search.find(schemas.TOOLS, "zzz")["names"]), len(schemas.TOOLS))
+        self.assertEqual(len(tool_search.find(schemas.TOOLS, "zzz", {})["names"]), len(schemas.TOOLS))
 
 
 class SearchModeTest(unittest.TestCase):
     def setUp(self):
         self.start(read_only=False)
-        self.addCleanup(server._select_tools, server._read_only())
+        self.addCleanup(server.select_tools, server.read_only())
 
     def start(self, read_only):
-        server._select_tools(read_only, search=True)
+        server.select_tools(read_only, search=True)
         asyncio.run(server.list_tools())
         server.server._tool_cache.clear()
 
@@ -71,7 +73,7 @@ class SearchModeTest(unittest.TestCase):
         request = CallToolRequest(method="tools/call", params=CallToolRequestParams(name=name, arguments=arguments))
         with (
             mock.patch.dict(TOOL_REGISTRY, fake or {}),
-            mock.patch.object(server.audit, "log_call") as self.log,
+            mock.patch("lakeward_core.audit.log_call") as self.log,
         ):
             result = asyncio.run(server.server.request_handlers[CallToolRequest](request)).root
         return result.isError, result.content[0].text
@@ -85,9 +87,9 @@ class SearchModeTest(unittest.TestCase):
         self.assertEqual([t.name for t in asyncio.run(server.list_tools())], ["find_tools", "run_read_tool"])
 
     def test_off_lists_every_tool(self):
-        server._select_tools(read_only=False)
+        server.select_tools(read_only=False)
         self.assertEqual(asyncio.run(server.list_tools()), schemas.TOOLS)
-        self.assertEqual(server.server.instructions, server._INSTRUCTIONS)
+        self.assertEqual(server.server.instructions, server.instructions)
 
     def test_runs_the_tool_and_logs_it_by_its_own_name(self):
         fake = {"list_pipelines": lambda **kw: {"pipelines": [kw["factory_name"]]}}

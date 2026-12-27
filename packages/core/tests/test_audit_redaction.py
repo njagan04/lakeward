@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from lakeward_adf import audit
+from lakeward_core import audit, state
 
 ARGS = {
     "factory_name": "f1",
@@ -26,7 +26,7 @@ ARGS = {
 
 class AuditRedactionTest(unittest.TestCase):
     def test_secrets_never_reach_disk(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(audit, "_LOG_DIR", Path(tmp)):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(state, "DIR", Path(tmp)):
             audit.log_call(
                 "update_linked_service_definition",
                 ARGS,
@@ -95,7 +95,7 @@ class AuditRedactionTest(unittest.TestCase):
     def test_errors_keep_only_type_and_code_and_read_results_not_logged(self):
         error = RuntimeError("AccountKey=Hunter2 rejected")
         error.status_code = 403
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(audit, "_LOG_DIR", Path(tmp)):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(state, "DIR", Path(tmp)):
             audit.log_call("rerun_pipeline", {}, mutating=True, duration_ms=1.0, error=error)
             audit.log_call("get_activity_run_io", {}, mutating=False, duration_ms=1.0, result={"output": "rows: 42"})
             lines = next(Path(tmp).rglob("audit.jsonl")).read_text(encoding="utf-8").splitlines()

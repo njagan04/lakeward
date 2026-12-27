@@ -20,37 +20,22 @@ for _k in (
 os.environ["ADF_MCP_HOME"] = mkdtemp()
 _SUB = "00000000-0000-0000-0000-000000000001"
 
+
 # ADF_MCP_HOME above is too late when another test module imported lakeward_adf first (the
-# state folder is fixed at import), so point the log and snapshot folders at a temporary
-# folder for this module: tests never write into the real ~/.lakeward.
-_patches = []
-
-
+# state folder is fixed at import), so point it at a temporary folder for this module: tests
+# never write into the real ~/.lakeward.
 def setUpModule():
-    from lakeward_adf import audit
-    from lakeward_adf.tools import _checkpoints
+    import lakeward_adf  # noqa: F401  (sets the folder)
+    from lakeward_core import state
 
-    state = Path(os.environ["ADF_MCP_HOME"])
-    _patches.extend(
-        [
-            mock.patch.object(audit, "_LOG_DIR", state / "_logs"),
-            mock.patch.object(_checkpoints, "_SNAPSHOT_DIR", state / "_snapshot"),
-        ]
-    )
-    for p in _patches:
-        p.start()
-
-
-def tearDownModule():
-    for p in _patches:
-        p.stop()
+    unittest.enterModuleContext(mock.patch.object(state, "DIR", Path(os.environ["ADF_MCP_HOME"])))
 
 
 def _load_server(read_only: bool = False, allow_writes: bool = True):
     os.environ["ADF_MCP_READ_ONLY"] = "1" if read_only else ""
     os.environ["ADF_MCP_ALLOW_WRITES"] = "1" if allow_writes else ""
     sys.modules.pop("lakeward_adf.server", None)
-    return importlib.import_module("lakeward_adf.server")
+    return importlib.import_module("lakeward_adf.server").app
 
 
 def _call(server, name, args, fake):
@@ -72,7 +57,7 @@ class ServerTest(unittest.TestCase):
         code = (
             "import asyncio, sys, threading; from lakeward_adf import server\n"
             "print(sorted(m for m in sys.modules if m.startswith(('azure', 'msal', 'lakeward_adf.tools'))))\n"
-            "asyncio.run(server.list_tools())\n"
+            "asyncio.run(server.app.list_tools())\n"
             "[t.join() for t in threading.enumerate() if t is not threading.main_thread()]\n"
             "print('lakeward_adf.tools' in sys.modules and 'azure.identity' in sys.modules)"
         )
@@ -81,14 +66,14 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(run.stdout.split("\n")[:2], ["[]", "True"])
 
     def test_allow_writes_env_opens_writes(self):
-        self.assertEqual(len(_load_server()._TOOLS), 49)
+        self.assertEqual(len(_load_server().offered), 49)
 
     def test_read_only_by_default(self):
-        tools = _load_server(allow_writes=False)._TOOLS
+        tools = _load_server(allow_writes=False).offered
         self.assertTrue(tools and all(t.annotations.readOnlyHint for t in tools))
 
     def test_read_only_wins_over_allow_writes(self):
-        full, tools = _load_server()._TOOLS, _load_server(read_only=True, allow_writes=True)._TOOLS
+        full, tools = _load_server().offered, _load_server(read_only=True, allow_writes=True).offered
         self.assertTrue(all(t.annotations.readOnlyHint for t in tools))
         self.assertLess(len(tools), len(full))
 
@@ -97,20 +82,20 @@ class ServerTest(unittest.TestCase):
         with (
             mock.patch.object(sys, "argv", ["lakeward-adf", "--allow-writes"]),
             mock.patch.object(server, "run", lambda: None),
-            mock.patch.object(server.asyncio, "run"),
+            mock.patch("asyncio.run"),
         ):
             server.main()
-        self.assertTrue(all(t.annotations.readOnlyHint for t in server._TOOLS))
+        self.assertTrue(all(t.annotations.readOnlyHint for t in server.offered))
 
     def test_allow_writes_flag_opens_writes(self):
         server = _load_server(allow_writes=False)
         with (
             mock.patch.object(sys, "argv", ["lakeward-adf", "--allow-writes"]),
             mock.patch.object(server, "run", lambda: None),
-            mock.patch.object(server.asyncio, "run"),
+            mock.patch("asyncio.run"),
         ):
             server.main()
-        self.assertEqual(len(server._TOOLS), 49)
+        self.assertEqual(len(server.offered), 49)
 
     def test_write_tool_blocked_by_read_only_says_to_remove_it(self):
         server = _load_server(read_only=True)
@@ -120,7 +105,7 @@ class ServerTest(unittest.TestCase):
     def test_write_tool_when_writes_are_off_says_how_to_enable(self):
         server = _load_server(allow_writes=False)
         with (
-            mock.patch.object(server.audit, "log_call") as log,
+            mock.patch("lakeward_core.audit.log_call") as log,
             self.assertRaisesRegex(ValueError, "--allow-writes"),
         ):
             asyncio.run(server.call_tool("rerun_pipeline", {"factory_name": "f1"}))
@@ -134,7 +119,7 @@ class ServerTest(unittest.TestCase):
                 self.assertIn("factory_name", t.inputSchema["properties"], t.name)
 
     def test_instructions_are_shipped(self):
-        text = _load_server()._INSTRUCTIONS
+        text = _load_server().instructions
         self.assertIn("DIAGNOSE FULLY", text)
         self.assertIn("list_factories", text)
 
@@ -171,16 +156,18 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(target, {"subscription_id": _SUB, "resource_group": "rg-found", "factory_name": "f1x"})
 
     def test_names_cannot_escape_the_snapshot_folder(self):
-        from lakeward_adf.tools import _checkpoints, factories
+        from lakeward_adf.tools import factories
+        from lakeward_core import checkpoints
 
         for bad in ("../../etc", "a/b", "C:x", "..\\x"):
             with self.assertRaises(factories.TargetError):
                 factories.resolve_target({"factory_name": bad, "resource_group": "rg", "subscription_id": _SUB})
             with self.assertRaises(ValueError):
-                _checkpoints._snapshot_dir("pipelines", "f1x", bad)
+                checkpoints.snapshot_dir("pipelines", "f1x", bad)
 
     def test_old_service_principal_settings_fail_closed(self):
-        server = _load_server()
+        from lakeward_adf import server
+
         with mock.patch.dict(os.environ, {"ADF_CLIENT_SECRET": "x"}), self.assertRaises(SystemExit) as cm:
             server._check_renamed_settings()
         self.assertIn("AZURE_CLIENT_SECRET", str(cm.exception.code))

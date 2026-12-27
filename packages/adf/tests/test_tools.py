@@ -15,8 +15,10 @@ from azure.mgmt.datafactory import DataFactoryManagementClient
 from fake_azure import SUBSCRIPTION, TARGET, FakeAzure
 from mcp.shared.memory import create_connected_server_and_client_session as connect
 
-from lakeward_adf import audit, schemas, server
-from lakeward_adf.tools import _checkpoints, _shared, factories
+from lakeward_adf import schemas
+from lakeward_adf.server import app as server
+from lakeward_adf.tools import _shared, factories
+from lakeward_core import state
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import smoke  # noqa: E402
@@ -250,8 +252,8 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(factories._FOUND.clear)
         _shared._client.cache_clear()
         self.addCleanup(_shared._client.cache_clear)
-        self.addCleanup(server._select_tools, server._read_only())
-        server._select_tools(read_only=False)
+        self.addCleanup(server.select_tools, server.read_only())
+        server.select_tools(read_only=False)
 
         factories._arm.cache_clear()
         self.addCleanup(factories._arm.cache_clear)
@@ -263,8 +265,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             )
 
         for patcher in (
-            mock.patch.object(_checkpoints, "_SNAPSHOT_DIR", Path(tmp.name) / "snapshots"),
-            mock.patch.object(audit, "_LOG_DIR", Path(tmp.name) / "logs"),
+            mock.patch.object(state, "DIR", Path(tmp.name)),
             mock.patch.object(_shared, "DataFactoryManagementClient", sdk),
             mock.patch.object(_shared, "get_credential"),
             mock.patch.object(factories, "default_subscription", return_value=SUBSCRIPTION),
@@ -515,7 +516,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(tool_search=search):
                 self.fill()
                 before = {k: v["properties"] for k, v in copy.deepcopy(self.azure.resources).items()}
-                server._select_tools(read_only=False, search=search)
+                server.select_tools(read_only=False, search=search)
                 server.server._tool_cache.clear()
                 async with connect(server.server) as session:
                     run = smoke.Smoke(session)

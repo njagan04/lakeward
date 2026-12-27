@@ -7,6 +7,7 @@ Issues and pull requests are welcome. For a new platform or a large change, plea
 ```bash
 uv sync
 uv run python -m unittest discover -s tests
+uv run python -m unittest discover -s packages/core/tests
 uv run python -m unittest discover -s packages/adf/tests
 uv run ruff check .
 uv run ruff format --check .
@@ -37,7 +38,7 @@ Every platform server in this repository (Azure Data Factory today; Databricks, 
 3. Add the platform to `lakeward/cli.py`, its package to the root `pyproject.toml`, and its tests to the CI and release workflows.
 4. Add a row to the platforms table in the root `README.md`.
 
-Code shared by more than one server (audit log, checkpoints, read-only filter) lives in a common package once a second server needs it.
+Code shared by every server lives in `packages/core/` (`lakeward-core`): the server itself with its read-only filter, the audit log, checkpoints, tool search and HTTP mode. A platform calls `state.use("<platform>")` in its `__init__.py` and hands a `PlatformServer` its tools, instructions and the function that runs a tool; see `packages/adf/lakeward_adf/server.py`.
 
 ## Security
 
