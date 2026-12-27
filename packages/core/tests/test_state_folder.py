@@ -33,6 +33,13 @@ class StateFolderTest(unittest.TestCase):
             state.restrict()
         self.assertEqual(said.getvalue().count("couldn't restrict"), 2)
 
+    def test_a_folder_of_another_user_stops_the_server(self):
+        with (
+            mock.patch.object(Path, "chmod", side_effect=PermissionError("not the owner")),
+            self.assertRaisesRegex(SystemExit, "belongs to another user"),
+        ):
+            state.restrict()
+
 
 if __name__ == "__main__":
     unittest.main()

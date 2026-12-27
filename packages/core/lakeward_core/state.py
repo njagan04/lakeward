@@ -43,5 +43,12 @@ def restrict() -> None:
         try:
             folder.mkdir(parents=True, exist_ok=True)
             folder.chmod(0o700)
-        except OSError as exc:  # e.g. a read-only disk: reading must still work
+        except OSError as exc:
+            if isinstance(exc, PermissionError) and folder.is_dir():
+                # Not ours: its owner could read, or swap, every definition saved there.
+                sys.exit(
+                    f"lakeward-{NAME}: {folder} belongs to another user. Remove it, or set "
+                    f"{variable('HOME')} to a folder of your own."
+                )
+            # e.g. a read-only disk: nothing can be saved, but reading must still work
             print(f"lakeward-{NAME}: couldn't restrict {folder} to its owner: {exc}", file=sys.stderr)
