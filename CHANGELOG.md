@@ -9,6 +9,7 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 - The first read of a definition asks Azure once instead of three times: a factory search is remembered for the calls that follow, together with its Git connection.
 
 ### Fixed
+- **Security:** on Linux and macOS the undo history and the audit log can be opened only by the user running the server. Other users of the same machine could read them before; existing folders are restricted at the next start.
 - A brief network failure no longer fails `list_factories` or the first call to a factory: listing the subscriptions is tried again, like every other Azure call.
 - A connection that hangs is given up after 10 seconds and tried again, instead of after 300.
 

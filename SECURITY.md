@@ -43,7 +43,7 @@ What is left to you:
 
 **What it does not defend against:** a compromised machine or MCP client, an identity with more permissions than it needs, and a human who approves a harmful action.
 
-Local state (audit log and snapshots, `~/.lakeward/<platform>` by default) holds your definitions in plain text: keep it on a machine you trust.
+Local state (audit log and snapshots, `~/.lakeward/<platform>` by default) holds your definitions in plain text: keep it on a machine you trust. On Linux and macOS only the user running the server can open it; on Windows the default place in your user profile is private already.
 
 ## Reporting a vulnerability
 

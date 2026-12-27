@@ -239,6 +239,7 @@ def main() -> None:
         help="allow a non-local --host because a TLS-terminating proxy sits in front",
     )
     args = parser.parse_args()
+    audit.restrict_state()
     _select_tools(_read_only(args.allow_writes, args.read_only), args.tool_search or _env_flag("ADF_MCP_TOOL_SEARCH"))
     if args.transport == "http":
         from lakeward_adf import http_transport

@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from pathlib import Path
 # reinstalls and works from site-packages. Override with ADF_MCP_HOME.
 STATE_DIR = Path(os.environ.get("ADF_MCP_HOME") or Path.home() / ".lakeward" / "adf")
 _LOG_DIR = STATE_DIR / "_logs"
+SNAPSHOT_DIR = STATE_DIR / "_snapshot"
 
 # Keys whose values are secrets in ADF definitions (linked services, credentials) or in
 # tool arguments. Matched case-insensitively anywhere in the key name.
@@ -37,6 +39,19 @@ _SECRET_TEXT = [
 _NAME_KEYS = ("name", "global_parameter_name", "parameter_name")
 _VALUE_KEYS = ("value", "defaultValue")
 REDACTED = "[REDACTED]"
+
+
+def restrict_state() -> None:
+    """Only the user running the server may open its log and history: a definition can hold
+    sensitive values. Folders from earlier versions are restricted too. The state folder itself
+    is left alone, because ADF_MCP_HOME may name one that is used for other things as well. On
+    Windows the modes do nothing; the default place, the user's profile, is private there."""
+    for folder in (_LOG_DIR, SNAPSHOT_DIR):
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            folder.chmod(0o700)
+        except OSError as exc:  # e.g. a read-only disk: reading a factory must still work
+            print(f"lakeward-adf: couldn't restrict {folder} to its owner: {exc}", file=sys.stderr)
 
 
 def _scrub(text: str) -> str:
