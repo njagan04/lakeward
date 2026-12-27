@@ -253,10 +253,13 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(server._select_tools, server._read_only())
         server._select_tools(read_only=False)
 
-        def sdk(credential, subscription):
+        factories._arm.cache_clear()
+        self.addCleanup(factories._arm.cache_clear)
+
+        def sdk(credential, subscription, **options):
             # The SDK's own login step refuses plain HTTP.
             return DataFactoryManagementClient(
-                credential, subscription, base_url=self.azure.url, authentication_policy=SansIOHTTPPolicy()
+                credential, subscription, base_url=self.azure.url, authentication_policy=SansIOHTTPPolicy(), **options
             )
 
         for patcher in (
@@ -265,8 +268,9 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             mock.patch.object(_shared, "DataFactoryManagementClient", sdk),
             mock.patch.object(_shared, "get_credential"),
             mock.patch.object(factories, "default_subscription", return_value=SUBSCRIPTION),
-            # The one call that doesn't go through the SDK: never reach the real Azure.
-            mock.patch.object(factories, "_subscriptions", side_effect=AssertionError("asked the real Azure")),
+            mock.patch.object(factories, "_ARM", self.azure.url),
+            mock.patch.object(factories, "get_credential"),
+            mock.patch.object(factories, "BearerTokenCredentialPolicy", lambda *_: SansIOHTTPPolicy()),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -448,6 +452,31 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
                 done = await session.call_tool(*write)
             self.assertFalse(done.isError)
             self.assertIn("Could not check", done.content[1].text)
+
+    async def test_a_factory_already_listed_is_not_searched_again(self):
+        self.fill()
+        self.azure.factory["properties"] = {
+            "repoConfiguration": {
+                "type": "FactoryGitHubConfiguration",
+                "accountName": "contoso",
+                "repositoryName": "adf",
+            }
+        }
+        read = {"factory_name": "f1x", "pipeline_name": "load"}
+        async with connect(server.server) as session:
+            await self.call(session, "list_factories", {})
+            self.azure.requests.clear()
+            result = await session.call_tool("get_pipeline_definition_raw", read)
+        self.assertEqual([path.rsplit("/", 1)[-1] for _, path in self.azure.requests], ["load"])
+        self.assertIn("connected to Git: contoso/adf", result.content[1].text)
+        with self.assertRaises(factories.TargetError):  # known, but not in the subscription the call names
+            factories.resolve_target({"factory_name": "f1x", "subscription_id": SUBSCRIPTION[:-1] + "2"})
+
+    async def test_a_dropped_connection_is_tried_again(self):
+        async with connect(server.server) as session:
+            self.azure.drop = 1
+            listed = await self.call(session, "list_factories", {})
+        self.assertEqual([f["factory_name"] for f in listed["factories"]], ["f1x"])
 
     async def test_a_failed_run_is_repeated_with_its_own_parameters(self):
         self.fill()

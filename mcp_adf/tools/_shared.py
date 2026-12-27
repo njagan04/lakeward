@@ -9,13 +9,16 @@ from azure.mgmt.datafactory.models import RunFilterParameters, RunQueryFilter, R
 
 from mcp_adf.auth import get_credential
 
+# The SDK waits 300 seconds for a connection, then tries again. Clients give up long before that.
+CONNECT_SECONDS = 10
+
 
 @cache
 def _client(subscription_id: str) -> DataFactoryManagementClient:
     """Data Factory client for one subscription, authenticated with the ambient Azure login.
     One per subscription for the life of the server, so calls reuse its HTTP connections
     instead of opening a new one each time (Azure SDK clients are thread-safe)."""
-    return DataFactoryManagementClient(get_credential(), subscription_id)
+    return DataFactoryManagementClient(get_credential(), subscription_id, connection_timeout=CONNECT_SECONDS)
 
 
 def _to_wire_dict(resource) -> dict:

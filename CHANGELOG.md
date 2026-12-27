@@ -4,6 +4,13 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 
 ## [Unreleased]
 
+### Changed
+- The first read of a definition asks Azure once instead of three times: a factory search is remembered for the calls that follow, together with its Git connection.
+
+### Fixed
+- A brief network failure no longer fails `list_factories` or the first call to a factory: listing the subscriptions is tried again, like every other Azure call.
+- A connection that hangs is given up after 10 seconds and tried again, instead of after 300.
+
 ## [0.2.0] - 2026-12-26
 
 v0.1.1 was tagged but never published, so this release has its changes too.

@@ -82,7 +82,7 @@ class ClientReuseTest(unittest.TestCase):
 
         _shared._client.cache_clear()
         with (
-            mock.patch.object(_shared, "DataFactoryManagementClient", side_effect=lambda cred, sub: object()),
+            mock.patch.object(_shared, "DataFactoryManagementClient", side_effect=lambda cred, sub, **_: object()),
             mock.patch.object(_shared, "get_credential"),
         ):
             self.assertIs(_shared._client(S1), _shared._client(S1))

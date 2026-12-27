@@ -4,14 +4,17 @@ import json
 import os
 import re
 import time
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from pathlib import Path
 
+from azure.core import PipelineClient
 from azure.core.exceptions import HttpResponseError
+from azure.core.pipeline.policies import BearerTokenCredentialPolicy, RetryPolicy
+from azure.core.rest import HttpRequest
 
 from mcp_adf.auth import get_credential
-from mcp_adf.tools._shared import _client
+from mcp_adf.tools._shared import CONNECT_SECONDS, _client
 
 _ARM = "https://management.azure.com"
 
@@ -20,14 +23,20 @@ _ARM = "https://management.azure.com"
 _WORKERS = 8
 
 
+@cache
+def _arm() -> PipelineClient:
+    """For the one call the Data Factory SDK doesn't have. Retries and reuses its connection."""
+    login = BearerTokenCredentialPolicy(get_credential(), f"{_ARM}/.default")
+    return PipelineClient(_ARM, policies=[RetryPolicy(), login], connection_timeout=CONNECT_SECONDS, read_timeout=30)
+
+
 def _subscriptions() -> list[str]:
     """Enabled subscriptions the login can see (one ARM call, paged)."""
-    token = get_credential().get_token(f"{_ARM}/.default").token
     url, subs = f"{_ARM}/subscriptions?api-version=2022-12-01", []
     while url:
-        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            body = json.load(resp)
+        response = _arm().send_request(HttpRequest("GET", url))
+        response.raise_for_status()
+        body = response.json()
         subs += [s["subscriptionId"] for s in body.get("value", []) if s.get("state") == "Enabled"]
         url = body.get("nextLink")
     return subs
@@ -46,7 +55,7 @@ def default_subscription() -> str | None:
 
 def _factories_in(subscription_id: str) -> list[dict]:
     client = _client(subscription_id)
-    return [
+    found = [
         {
             "factory_name": f.name,
             "resource_group": f.id.split("/")[4],
@@ -56,6 +65,10 @@ def _factories_in(subscription_id: str) -> list[dict]:
         }
         for f in client.factories.list()
     ]
+    for f in found:  # so the calls that follow don't ask Azure for this again
+        _FOUND[f["factory_name"].lower()] = subscription_id, f["resource_group"]
+        _remember_git(subscription_id, f["resource_group"], f["factory_name"], f.get("git"))
+    return found
 
 
 def _git(factory) -> str | None:
@@ -85,11 +98,16 @@ def git_note(subscription_id: str, resource_group: str, factory_name: str) -> st
             f"Could not check whether {factory_name} is connected to Git. If it is, the next publish from ADF "
             "Studio can overwrite changes made here. Ask the human."
         )
+    return _remember_git(subscription_id, resource_group, factory_name, git)
+
+
+def _remember_git(subscription_id: str, resource_group: str, factory_name: str, git: str | None) -> str | None:
     note = git and (
         f"{factory_name} is connected to Git: {git}. This server changes only the live factory, so the next publish "
         "from ADF Studio can overwrite the change. Tell the human this when you propose a change, and that the same "
         "change has to be made in the repository."
     )
+    key = (subscription_id, resource_group.lower(), factory_name.lower())
     _GIT_NOTES[key] = (time.monotonic() + _GIT_NOTE_SECONDS, note)
     return note
 
@@ -118,10 +136,11 @@ def list_factories(subscription_id: str | None = None) -> dict:
     return {"factories": factories, **({"skipped_subscriptions": skipped} if skipped else {})}
 
 
-# Factories already found: (name, subscription searched first, only) -> (subscription, resource
-# group). Only hits are kept, so a factory created later, or one hidden by a brief ARM error,
-# is found on the next call instead of staying "not found" until a restart.
-_FOUND: dict[tuple[str, str | None, bool], tuple[str, str]] = {}
+# Factories already found: name -> (subscription, resource group). Names are unique across
+# Azure, so it doesn't matter which subscription was searched first. Only hits are kept, so a
+# factory created later, or one hidden by a brief ARM error, is found on the next call instead
+# of staying "not found" until a restart.
+_FOUND: dict[str, tuple[str, str]] = {}
 
 
 def _locate(
@@ -130,9 +149,8 @@ def _locate(
     """(subscription_id, resource_group) of a factory. Looks in `subscription_id` first, then
     in every other subscription the login can see, unless `only` is set. Why a subscription
     could not be searched is added to `errors`."""
-    key = (factory_name.lower(), subscription_id, only)
-    if key in _FOUND:
-        return _FOUND[key]
+    if (known := _FOUND.get(factory_name.lower())) and (not only or known[0] == subscription_id):
+        return known
 
     def look(sub: str) -> tuple[str, str] | None:
         try:
@@ -153,8 +171,6 @@ def _locate(
             found = next(filter(None, pool.map(look, others)), None)
         finally:  # a hit doesn't wait for slower subscriptions after it
             pool.shutdown(wait=False, cancel_futures=True)
-    if found:
-        _FOUND[key] = found
     return found
 
 

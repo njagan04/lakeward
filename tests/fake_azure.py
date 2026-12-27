@@ -22,6 +22,8 @@ class FakeAzure:
         self.activity_runs: dict[str, list[dict]] = {}  # by pipeline run id
         self.trigger_runs: list[dict] = []
         self.factory: dict = {"name": "f1x", "id": _FACTORY, "location": "test", "properties": {}}
+        self.requests: list[tuple[str, str]] = []  # (method, path) of every request
+        self.drop = 0  # how many requests to cut off without an answer
         self.actions: list[tuple[str, object]] = []  # every POST that changes something: (path, body)
         fake = self
 
@@ -31,6 +33,11 @@ class FakeAzure:
                 body = json.loads(self.rfile.read(size)) if size else None
                 path, _, query = self.path.partition("?")
                 query = {k: v for k, v in urllib.parse.parse_qsl(query) if k != "api-version"}
+                fake.requests.append((self.command, path))
+                if fake.drop:
+                    fake.drop -= 1
+                    self.close_connection = True
+                    return
                 status, reply = fake.answer(self.command, path, body, self.headers, query)
                 data = json.dumps(reply).encode() if reply is not None else b""
                 self.send_response(status)
@@ -60,6 +67,11 @@ class FakeAzure:
         return {"name": name, "id": f"{_FACTORY}/{kind}/{name}", **self.resources[kind, name]}
 
     def answer(self, method: str, path: str, body, headers, query: dict) -> tuple[int, dict | None]:
+        if (method, path) == ("GET", "/subscriptions"):  # in two pages
+            if "page" in query:
+                return 200, {"value": [{"subscriptionId": SUBSCRIPTION, "state": "Enabled"}]}
+            off = {"subscriptionId": "off", "state": "Disabled"}
+            return 200, {"value": [off], "nextLink": f"{self.url}/subscriptions?page=2"}
         if (method, path) == ("GET", _FACTORIES):
             return 200, {"value": [self.factory]}
         if (method, path) == ("GET", _FACTORY):
