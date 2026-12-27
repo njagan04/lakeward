@@ -10,6 +10,7 @@
 
 ## Checklist
 
+- [ ] The base branch is `dev`
 - [ ] Tests pass and lint is clean (see CONTRIBUTING.md)
 - [ ] New mutating tools require a `reason`, carry MCP annotations and snapshot a definition before changing it
 - [ ] No credentials, tokens or personal data in code, tests or docs

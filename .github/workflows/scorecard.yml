@@ -1,7 +1,7 @@
 name: scorecard
 on:
   push:
-    branches: [dev]
+    branches: [main]  # Scorecard only checks the default branch
   schedule:
     - cron: "41 4 * * 1"  # weekly
   branch_protection_rule:
