@@ -7,6 +7,7 @@ Issues and pull requests are welcome. For a new platform or a large change, plea
 ```bash
 uv sync
 uv run python -m unittest discover -s tests
+uv run python -m unittest discover -s packages/adf/tests
 uv run ruff check .
 uv run ruff format --check .
 ```
@@ -27,13 +28,13 @@ Every platform server in this repository (Azure Data Factory today; Databricks, 
 | Transports | stdio by default. `--transport http` serves Streamable HTTP for self-hosting: one service identity per deployment, bearer token required, loopback unless `--behind-tls-proxy`, `Host`/`Origin` allow-list. |
 | Audit | One JSON line per tool call under `<PLATFORM>_MCP_HOME` (default `~/.lakeward/<platform>`), never including credentials. |
 | Instructions | Each server ships an `instructions.md`, sent to the client on connect: pick the target, diagnose, propose, approve, apply, verify, undo. |
-| Packaging | One package per platform (`mcp_<platform>/`), one console script (`lakeward-<platform>`) in `pyproject.toml`, and its own `README.md` with install, configuration, safety and a full tool reference. |
+| Packaging | One package per platform (`packages/<platform>/`, published as `lakeward-<platform>`), one console script of the same name in its `pyproject.toml`, and its own `README.md` with install, configuration, safety and a full tool reference. |
 
 ## Adding a platform
 
 1. Open an issue describing the platform, the target it works on, and the first tools.
-2. Create `mcp_<platform>/` following the layout of `mcp_adf/` (`server.py`, `instructions.md`, `tools/`, `schemas/`, `README.md`).
-3. Add the console script to `[project.scripts]` and smoke tests under `tests/` that need no cloud access.
+2. Create `packages/<platform>/` following the layout of `packages/adf/` (`pyproject.toml`, `README.md`, `lakeward_<platform>/`, `tests/`). The tests need no cloud access.
+3. Add the platform to `lakeward/cli.py`, its package to the root `pyproject.toml`, and its tests to the CI and release workflows.
 4. Add a row to the platforms table in the root `README.md`.
 
 Code shared by more than one server (audit log, checkpoints, read-only filter) lives in a common package once a second server needs it.

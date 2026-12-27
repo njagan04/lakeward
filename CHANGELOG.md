@@ -5,6 +5,7 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 ## [Unreleased]
 
 ### Changed
+- The Azure Data Factory server is its own package, `lakeward-adf`, so the next platforms can be installed without it. Every existing install command keeps working: `lakeward` brings it along. Its Python module is now `lakeward_adf` instead of `mcp_adf`, which matters only if you start it with `python -m`.
 - The first read of a definition asks Azure once instead of three times: a factory search is remembered for the calls that follow, together with its Git connection.
 
 ### Fixed

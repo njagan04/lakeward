@@ -17,7 +17,7 @@ with a snapshot before every change and your approval on every write.
 
 <img src="https://raw.githubusercontent.com/njagan04/lakeward/main/.github/assets/lakeward-intro.webp" alt="Lakeward in 29 seconds: an outside edit breaks prod, the agent finds the real error, you approve the fix, and every change can be undone" width="860">
 
-[Install](#install) · [What it does](#what-it-does) · [How changes stay safe](#what-happens-when-it-changes-something) · [Tools](https://github.com/njagan04/lakeward/blob/main/mcp_adf/README.md) · [Changelog](https://github.com/njagan04/lakeward/blob/main/CHANGELOG.md)
+[Install](#install) · [What it does](#what-it-does) · [How changes stay safe](#what-happens-when-it-changes-something) · [Tools](https://github.com/njagan04/lakeward/blob/main/packages/adf/README.md) · [Changelog](https://github.com/njagan04/lakeward/blob/main/CHANGELOG.md)
 
 </div>
 
@@ -103,7 +103,7 @@ Where the config goes:
 | Cline / Roo Code | MCP Servers panel, then Configure |
 | VS Code (Copilot) | `.vscode/mcp.json`, under `"servers"` instead of `"mcpServers"` |
 
-The [ADF README](https://github.com/njagan04/lakeward/blob/main/mcp_adf/README.md) lists all 49 tools and the optional settings.
+The [ADF README](https://github.com/njagan04/lakeward/blob/main/packages/adf/README.md) lists all 49 tools and the optional settings.
 
 ## What happens when it changes something
 

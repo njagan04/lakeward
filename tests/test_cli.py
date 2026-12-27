@@ -4,7 +4,8 @@ import sys
 import unittest
 from unittest import mock
 
-from mcp_adf import cli, server
+from lakeward import cli
+from lakeward_adf import server
 
 
 class CliTest(unittest.TestCase):

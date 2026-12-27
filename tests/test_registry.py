@@ -21,6 +21,12 @@ class RegistryEntryTest(unittest.TestCase):
         self.assertEqual(package["version"], self.project["version"])
         self.assertLessEqual(len(self.entry["description"]), 100)
 
+    def test_every_package_has_the_same_version(self):
+        for path in ROOT.glob("packages/*/pyproject.toml"):
+            package = tomllib.loads(path.read_text(encoding="utf-8"))["project"]
+            self.assertEqual(package["version"], self.project["version"], path)
+            self.assertIn(f"{package['name']}=={package['version']}", self.project["dependencies"])
+
     def test_starts_read_only(self):
         # Clients add every named argument they find, so a flag here would apply to every install.
         self.assertEqual(self.entry["packages"][0]["packageArguments"], [{"type": "positional", "value": "adf"}])
