@@ -571,7 +571,7 @@ wheels = [
 
 [[package]]
 name = "lakeward-adf"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "packages/adf" }
 dependencies = [
     { name = "azure-identity" },
@@ -588,7 +588,7 @@ requires-dist = [
 
 [[package]]
 name = "lakeward-core"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "packages/core" }
 dependencies = [
     { name = "jsonschema" },
@@ -603,7 +603,7 @@ requires-dist = [
 
 [[package]]
 name = "lakeward-databricks"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "packages/databricks" }
 dependencies = [
     { name = "databricks-sdk" },

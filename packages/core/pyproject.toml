@@ -1,6 +1,6 @@
 [project]
 name = "lakeward-core"
-version = "0.2.0"
+version = "0.3.0"
 description = "Shared parts of the Lakeward MCP servers: audit log, undo history, tool search, HTTP mode."
 readme = "README.md"
 license = "MIT"
