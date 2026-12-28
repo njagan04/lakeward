@@ -8,14 +8,15 @@ Open-source MCP servers that let any AI agent diagnose, fix and build on your da
 with a snapshot before every change and your approval on every write.
 
 [![CI](https://github.com/njagan04/lakeward/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/njagan04/lakeward/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/lakeward-adf?color=8B5CF6)](https://pypi.org/project/lakeward-adf/)
+[![PyPI: lakeward-adf](https://img.shields.io/pypi/v/lakeward-adf?label=lakeward-adf&color=8B5CF6)](https://pypi.org/project/lakeward-adf/)
+[![PyPI: lakeward-databricks](https://img.shields.io/pypi/v/lakeward-databricks?label=lakeward-databricks&color=8B5CF6)](https://pypi.org/project/lakeward-databricks/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-8B5CF6)](https://www.python.org/)
 [![MCP](https://img.shields.io/badge/MCP-server-8B5CF6)](https://modelcontextprotocol.io/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-D7FF3A)](https://github.com/njagan04/lakeward/blob/main/LICENSE)
 
 <img src="https://raw.githubusercontent.com/njagan04/lakeward/main/.github/assets/lakeward-intro.webp" alt="Lakeward in 29 seconds: an outside edit breaks prod, the agent finds the real error, you approve the fix, and every change can be undone" width="860">
 
-[Install](#install) · [What it does](#what-it-does) · [How changes stay safe](#what-happens-when-it-changes-something) · [Tools](https://github.com/njagan04/lakeward/blob/main/packages/adf/README.md) · [Changelog](https://github.com/njagan04/lakeward/blob/main/CHANGELOG.md)
+[Install](#install) · [What it does](#what-it-does) · [How changes stay safe](#what-happens-when-it-changes-something) · Tools: [ADF](https://github.com/njagan04/lakeward/blob/main/packages/adf/README.md), [Databricks](https://github.com/njagan04/lakeward/blob/main/packages/databricks/README.md) · [Changelog](https://github.com/njagan04/lakeward/blob/main/CHANGELOG.md)
 
 </div>
 
@@ -71,7 +72,14 @@ Assistant:  Done. Snapshot saved as "before-region-fix"; rollback_definition und
 
 ## Install
 
-You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and an Azure login (`az login` is enough). Then add this to your MCP client's config:
+Each platform is its own package, so you install only what you use. You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and a login to the platform:
+
+| Platform | Package | Log in with |
+|---|---|---|
+| Azure Data Factory | `lakeward-adf` | `az login` |
+| Databricks | `lakeward-databricks` | `databricks auth login --host <workspace URL>` |
+
+Then add the ones you want to your MCP client's config:
 
 ```json
 {
@@ -79,31 +87,33 @@ You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and an Az
     "adf": {
       "command": "uvx",
       "args": ["lakeward-adf"]
+    },
+    "databricks": {
+      "command": "uvx",
+      "args": ["lakeward-databricks"]
     }
   }
 }
 ```
 
-That's it: no keys, no config file. It uses whatever your Azure login can already reach. Prefer pip? `pip install lakeward-adf`, then use `lakeward-adf` as the command.
+That's it: no keys, no config file. It uses whatever your login can already reach. Prefer pip? `pip install lakeward-adf`, then use `lakeward-adf` as the command.
 
 It starts **read-only**. To let the assistant make changes, add `"--allow-writes"` to the args. You still approve each change, and each one needs a reason, which goes in the audit log.
 
-In VS Code you can [install it in one click](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522lakeward-adf%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522lakeward-adf%2522%255D%257D) instead.
+In VS Code you can [install the ADF server in one click](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522lakeward-adf%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522lakeward-adf%2522%255D%257D) instead.
 
 Where the config goes:
 
 | Client | Config |
 |---|---|
 | Claude Desktop | `claude_desktop_config.json` |
-| Claude Code | `claude mcp add adf -- uvx lakeward-adf`, or `.mcp.json` in a project |
+| Claude Code | `claude mcp add adf -- uvx lakeward-adf`, `claude mcp add databricks -- uvx lakeward-databricks`, or `.mcp.json` in a project |
 | Cursor | `~/.cursor/mcp.json` |
 | Windsurf | `~/.codeium/windsurf/mcp_config.json` |
 | Cline / Roo Code | MCP Servers panel, then Configure |
 | VS Code (Copilot) | `.vscode/mcp.json`, under `"servers"` instead of `"mcpServers"` |
 
-The [ADF README](https://github.com/njagan04/lakeward/blob/main/packages/adf/README.md) lists all 49 tools and the optional settings.
-
-For Databricks, log in with `databricks auth login --host <workspace URL>` and use `lakeward-databricks` instead of `lakeward-adf`, for example `claude mcp add databricks -- uvx lakeward-databricks`. See the [Databricks README](https://github.com/njagan04/lakeward/blob/main/packages/databricks/README.md).
+The [ADF README](https://github.com/njagan04/lakeward/blob/main/packages/adf/README.md) and the [Databricks README](https://github.com/njagan04/lakeward/blob/main/packages/databricks/README.md) list all their tools and optional settings.
 
 ## What happens when it changes something
 
