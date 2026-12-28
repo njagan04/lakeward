@@ -55,7 +55,7 @@ Read-only by default. Every write needs a stated reason and your approval in you
 | Platform | Status |
 |---|---|
 | Azure Data Factory | **Available**, 49 tools |
-| Databricks | Next |
+| Databricks | **New**, 17 tools for jobs and their runs. Tested only against a simulated workspace so far |
 | Microsoft Fabric, Azure Synapse, dbt | Planned |
 
 ## See it in a conversation
@@ -102,6 +102,8 @@ Where the config goes:
 | VS Code (Copilot) | `.vscode/mcp.json`, under `"servers"` instead of `"mcpServers"` |
 
 The [ADF README](https://github.com/njagan04/lakeward/blob/main/packages/adf/README.md) lists all 49 tools and the optional settings.
+
+For Databricks, log in with `databricks auth login --host <workspace URL>` and use `lakeward-databricks` instead of `lakeward-adf`, for example `claude mcp add databricks -- uvx lakeward-databricks`. See the [Databricks README](https://github.com/njagan04/lakeward/blob/main/packages/databricks/README.md).
 
 ## What happens when it changes something
 

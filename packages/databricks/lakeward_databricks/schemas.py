@@ -127,6 +127,28 @@ TOOLS = [
         idempotentHint=False,
     ),
     _tool(
+        "run_job",
+        "Start a run of a job now. To retry a failed run use repair_run: it keeps the parameters and what already succeeded.",
+        {
+            **_JOB,
+            "parameters": {
+                "type": "object",
+                "description": "Job parameters, name to value; the rest keep their defaults.",
+                "additionalProperties": {"type": "string"},
+            },
+        },
+        ("job_id",),
+        idempotentHint=False,
+    ),
+    _tool("cancel_run", "Cancel a run that is running or waiting.", _RUN, ("run_id",), idempotentHint=True),
+    _tool(
+        "repair_run",
+        "Run the failed tasks of a finished run again, and the tasks that depend on them, with the job as it is defined now. Tasks that succeeded are kept. Refused if tasks or their dependencies changed since the run: then use run_job with the parameters get_run shows. A run started by another job's task is repaired through the run that started it.",
+        _RUN,
+        ("run_id",),
+        idempotentHint=False,
+    ),
+    _tool(
         "list_snapshots",
         "Saved states (versions, checkpoints) of a job: state_name, timestamp, reason, change_summary, oldest first. Use before rollback_definition.",
         _RESOURCE,

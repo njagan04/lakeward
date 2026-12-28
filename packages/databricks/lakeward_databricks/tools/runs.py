@@ -1,8 +1,10 @@
 """Reading, starting and repairing job runs, and finding the real error behind a failed one."""
 
 import re
+import uuid
 from datetime import UTC, datetime, timedelta
 
+import requests
 from databricks.sdk.errors import DatabricksError
 
 from lakeward_databricks.tools.workspaces import Workspace
@@ -226,3 +228,32 @@ def _last_failed(workspace: Workspace, job_id: str) -> str | None:
         if not (token := page.get("next_page_token")):
             break
     return None
+
+
+def run_job(workspace: Workspace, job_id: str, reason: str, parameters: dict | None = None) -> dict:
+    body = {"job_id": int(job_id), "idempotency_token": uuid.uuid4().hex}
+    if parameters:
+        body["job_parameters"] = parameters
+    try:
+        run = workspace.post("2.2/jobs/run-now", body)
+    except (requests.ConnectionError, requests.Timeout):
+        # The answer was lost. The same token returns the run that was started, instead of starting a second.
+        run = workspace.post("2.2/jobs/run-now", body)
+    return {"job_id": job_id, "run_id": str(run["run_id"]), "started": True, "reason": reason}
+
+
+def cancel_run(workspace: Workspace, run_id: str, reason: str) -> dict:
+    workspace.post("2.2/jobs/runs/cancel", {"run_id": int(run_id)})
+    return {"run_id": run_id, "cancelling": True, "reason": reason}
+
+
+def repair_run(workspace: Workspace, run_id: str, reason: str) -> dict:
+    run = _run(workspace, run_id, include_history="true")
+    if run is None:
+        return _not_found(run_id)
+    body = {"run_id": int(run_id), "rerun_all_failed_tasks": True, "rerun_dependent_tasks": True}
+    # A second repair has to name the one before it, so two people can't repair on top of each other.
+    if repairs := [r for r in run.get("repair_history", []) if r.get("id")]:
+        body["latest_repair_id"] = max(repairs, key=lambda r: r.get("start_time", 0))["id"]
+    repair = workspace.post("2.2/jobs/runs/repair", body)
+    return {"run_id": run_id, "repair_id": str(repair["repair_id"]), "started": True, "reason": reason}

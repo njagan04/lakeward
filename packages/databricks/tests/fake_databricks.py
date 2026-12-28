@@ -51,6 +51,10 @@ def state_of(result: str, message: str = "") -> dict:
     }
 
 
+def _failed(task: dict) -> bool:
+    return task["state"].get("result_state") not in (None, "SUCCESS", "EXCLUDED")
+
+
 class FakeDatabricks:
     def __init__(self, token: str = "token-1"):
         self.tokens = {token}
@@ -276,6 +280,21 @@ class FakeDatabricks:
         del self.jobs[job_id]
         return {}
 
+    def _post_run_now(self, job_id, idempotency_token=None, job_parameters=None):
+        job = self._job(job_id)
+        if idempotency_token not in self._idempotent:
+            defined = {p["name"]: p["default"] for p in job["settings"].get("parameters", [])}
+            parameters = [
+                {"name": n, "default": defined.get(n, ""), "value": v}
+                for n, v in {**defined, **(job_parameters or {})}.items()
+            ]
+            run_id = int(self.add_run(str(job_id), "RUNNING", job_parameters=parameters, trigger="ONE_TIME"))
+            if not idempotency_token:
+                return {"run_id": run_id, "number_in_job": run_id}
+            self._idempotent[idempotency_token] = run_id
+        run_id = self._idempotent[idempotency_token]
+        return {"run_id": run_id, "number_in_job": run_id}
+
     def _get_runs_list(
         self, limit=20, job_id=None, active_only=None, completed_only=None, start_time_from=0, page_token=None
     ):
@@ -310,6 +329,26 @@ class FakeDatabricks:
             raise _invalid(text + "each individual task run instead.")
         metadata = {k: v for k, v in run.items() if k not in ("tasks", "iterations")}
         return {"metadata": metadata, **self.outputs[int(run_id)]}
+
+    def _post_runs_cancel(self, run_id):
+        self._run(run_id).update(state_of("CANCELED"))
+        return {}
+
+    def _post_runs_repair(
+        self, run_id, rerun_all_failed_tasks=False, rerun_dependent_tasks=False, latest_repair_id=None
+    ):
+        run = self._run(run_id)
+        if "result_state" not in run["state"]:
+            raise _invalid(f"Run {run_id} is still active.")
+        if latest_repair_id != run["repair_history"][-1].get("id"):
+            raise _invalid("The latest_repair_id does not match the latest repair of the run.")
+        last = {t["task_key"]: t for t in run["tasks"]}
+        again = [self.task(k, "RUNNING", t["attempt_number"] + 1) for k, t in last.items() if _failed(t)]
+        run["tasks"] = run["tasks"] + again
+        run.update(state_of("RUNNING"))
+        repair = {"type": "REPAIR", "id": next(self._ids), "start_time": next(self._now)}
+        run["repair_history"].append(repair)
+        return {"repair_id": repair["id"]}
 
 
 class DatabricksTest(unittest.IsolatedAsyncioTestCase):

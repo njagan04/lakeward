@@ -62,7 +62,7 @@ class RunListTest(DatabricksTest):
         self.assertEqual(len((await self.call("get_run", run_id=run_id))["tasks"]), 230)
 
     async def test_a_missing_run_is_said_to_be_missing(self):
-        for tool, more in (("get_run", {}), ("get_run_error", {})):
+        for tool, more in (("get_run", {}), ("get_run_error", {}), ("repair_run", {"reason": "why"})):
             self.assertEqual((await self.refused(tool, run_id="123", **more))["error"], "run_not_found")
 
     async def test_a_run_that_may_not_be_seen_is_not_missing(self):
@@ -71,6 +71,23 @@ class RunListTest(DatabricksTest):
         refused, text = await self.ask("get_run", run_id=run_id)
         self.assertTrue(refused)
         self.assertIn("does not have View", text)
+
+
+class RepairTest(DatabricksTest):
+    async def test_each_repair_names_the_one_before_it(self):
+        run_id = self.fake.add_run("11", "FAILED", [self.fake.task("load"), self.fake.task("clean", "SUCCESS")])
+        repairs = []
+        for _ in range(3):
+            repairs.append((await self.call("repair_run", run_id=run_id, reason="why"))["repair_id"])
+            self.fake.runs[int(run_id)]["state"] = {"life_cycle_state": "TERMINATED", "result_state": "FAILED"}
+            self.fake.runs[int(run_id)]["tasks"].append(self.fake.task("load", attempt=len(repairs)))
+        sent = [body.get("latest_repair_id") for path, body in self.fake.changes if path == "jobs/runs/repair"]
+        self.assertEqual(sent, [None, int(repairs[0]), int(repairs[1])])
+
+    async def test_a_run_with_one_task_can_be_repaired(self):
+        """Databricks' docs say it can't; a real workspace does it."""
+        run_id = self.fake.add_run("11", "FAILED", [self.fake.task("load")])
+        self.assertTrue((await self.call("repair_run", run_id=run_id, reason="why"))["started"])
 
 
 class DiagnosisTest(DatabricksTest):

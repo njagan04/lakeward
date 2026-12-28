@@ -1,20 +1,35 @@
 # Databricks MCP server
 
-Server `lakeward-databricks` · 14 tools · [back to overview](https://github.com/njagan04/lakeward#readme)
+Server `lakeward-databricks` · 17 tools · [back to overview](https://github.com/njagan04/lakeward#readme)
 
-An MCP server that reads, changes and undoes changes to the jobs of every Databricks workspace you have a login for, and finds the error behind a failed run. **It is being built and is not released yet.**
+Gives an MCP client operational access to the jobs of every Databricks workspace you have a login for. Point it at a failed run and the assistant finds the task that really failed, reads its error and the job's definition, proposes a fix, applies it after you approve, repairs the run, and undoes the change if the fix did not work.
+
+> **This server is new.** So far it has been tested only against a simulated workspace, not a real one. Try it on a test workspace first, and please [report what doesn't work](https://github.com/njagan04/lakeward/issues).
+
+It works on jobs and their runs. It does not read or change notebooks, clusters, tables or Lakeflow pipelines.
 
 ## Contents
 
+- [How it works](#how-it-works)
 - [Quick start](#quick-start)
 - [Configuration](#configuration)
 - [Safety](#safety)
+- [Permissions](#permissions)
+- [Example prompts](#example-prompts)
 - [Tool reference](#tool-reference)
 - [Module layout](#module-layout)
 
+## How it works
+
+1. **Diagnose.** Find the task that failed by itself, also inside loops and jobs started by other jobs, and read its error and the job's definition.
+2. **Propose.** State the root cause, the fix, the tools that will apply it and how it will be verified.
+3. **Approve and apply.** One change at a time, each with its reason.
+4. **Verify.** Repair the failed run, which keeps the tasks that succeeded, and check the result.
+5. **Undo if needed.** Step back to the previous saved state. History is never deleted.
+
 ## Quick start
 
-Requires [uv](https://docs.astral.sh/uv/), the [Databricks CLI](https://docs.databricks.com/aws/en/dev-tools/cli/install) to log in, and access to the jobs you want to work on.
+Requires [uv](https://docs.astral.sh/uv/), the [Databricks CLI](https://docs.databricks.com/aws/en/dev-tools/cli/install) to log in, and access to the jobs you want to work on (see [Permissions](#permissions)).
 
 ```bash
 databricks auth login --host https://<your-workspace-url>
@@ -37,7 +52,7 @@ Claude Code:
 claude mcp add databricks -- uvx lakeward-databricks
 ```
 
-Then ask, for example, "List my Databricks workspaces" or "Why did the job `daily_sales_load` fail?". The server starts read-only (8 tools that only read). Add `--allow-writes` to the args to also expose the 6 tools that change the workspace. From a local clone, use `"command": "uv", "args": ["run", "--directory", "/path/to/lakeward", "--package", "lakeward-databricks", "lakeward-databricks"]`.
+Then ask, for example, "List my Databricks workspaces" or "Why did the job `daily_sales_load` fail?". The server starts read-only (8 tools that only read). Add `--allow-writes` to the args to also expose the 9 tools that change the workspace. From a local clone, use `"command": "uv", "args": ["run", "--directory", "/path/to/lakeward", "--package", "lakeward-databricks", "lakeward-databricks"]`.
 
 ## Configuration
 
@@ -80,7 +95,7 @@ Allow `run_read_tool` and ask every time for `run_write_tool`. The approval then
 | Saved states | Before a job is changed or deleted, its current definition is saved in `DATABRICKS_MCP_HOME`, including edits made outside Lakeward. `back_definition`, `forward_definition` and `rollback_definition` move through that history. |
 | Checked updates | After an update the job is read back. The answer lists fields Databricks did not store (`not_stored`), settings and tasks that are gone (`removed_settings`), a changed run identity (`runs_as_changed`) and somebody else's edit that the update replaced (`outside_edit_replaced`). |
 | Deletes ask first | `delete_job`, and an undo that would delete a job, do nothing until they are called again with `confirm_delete=true`. The assistant is told to do that only after you agree. |
-| Jobs deployed from source | A job managed by a bundle or by the system can't be edited, deleted or rolled back here, because the next deployment would overwrite the change. The answer names its source file if Databricks gives one. |
+| Jobs deployed from source | A job managed by a bundle or by the system can't be edited, deleted or rolled back here, because the next deployment would overwrite the change. The answer names its source file if Databricks gives one. Its runs can still be started, cancelled and repaired. |
 | Audit log | One JSON line per tool call: tool, target, reason, outcome and timing. Definitions are recorded only as a fingerprint and errors only as type and code. Anything else that looks like a secret, such as a run parameter named `password`, is redacted. |
 
 What to know before you rely on undo:
@@ -95,9 +110,30 @@ Expired logins, missing permissions and platform outages are reported, never "fi
 
 The workflow instructions in [`instructions.md`](https://github.com/njagan04/lakeward/blob/main/packages/databricks/lakeward_databricks/instructions.md) are sent to the client on connect. For the threat model, see [SECURITY.md](https://github.com/njagan04/lakeward/blob/main/SECURITY.md).
 
+## Permissions
+
+Give the identity the server runs as the smallest permission that covers what you use, on the jobs it should work on. The levels below come from Databricks' documentation ([job permissions](https://docs.databricks.com/aws/en/security/auth/access-control/#job-acls)). **They have not been tested with this server on a real workspace.**
+
+| Tools | Permission on the job |
+|---|---|
+| `list_jobs`, `get_job_definition`, `list_job_runs`, `get_run`, `get_run_error` | CAN VIEW. Databricks lists the logs of a run under CAN MANAGE RUN, so `get_run_error` may show less without it |
+| `run_job`, `cancel_run`, `repair_run` | CAN MANAGE RUN. The documentation names running and cancelling, but not repairing |
+| `update_job_definition`, `delete_job`, `back_definition`, `forward_definition`, `rollback_definition` | CAN MANAGE, or being the job's owner |
+| `create_job`, and an undo that creates a deleted job again | No permission on a job, since there is none yet. Whoever creates a job becomes its owner |
+| `list_workspaces`, `list_snapshots` | None (they read local files) |
+| `whoami` | None on a job (it asks Databricks who you are) |
+
+## Example prompts
+
+- "Why did the `daily_sales_load` job fail last night?"
+- "Show every failed run in the last 24 hours."
+- "The `load_orders` task keeps timing out. Find the cause and propose a fix."
+- "Repair that run now that the job is fixed."
+- "Undo the change we just made to `daily_sales_load`."
+
 ## Tool reference
 
-14 tools. **Read-only** tools cannot change anything. **Mutating** tools require a `reason`, and clients that follow the MCP annotations ask you before running them. Job and run ids are text, because some clients can't hold numbers that long exactly.
+17 tools. **Read-only** tools cannot change anything. **Mutating** tools require a `reason`, and clients that follow the MCP annotations ask you before running them. Job and run ids are text, because some clients can't hold numbers that long exactly.
 
 ### Workspaces (2 tools)
 
@@ -116,15 +152,20 @@ The workflow instructions in [`instructions.md`](https://github.com/njagan04/lak
 | `update_job_definition` | mutating | Replace a job's whole definition to apply a fix. The current one is saved first. |
 | `delete_job` | mutating | Delete a job, after a confirmation. |
 
-### Runs (3 tools)
+### Runs (6 tools)
 
 | Tool | Type | What it's for |
 |---|---|---|
 | `list_job_runs` | read-only | Recent runs of one job or the whole workspace, newest first, optionally with one result ("failed in the last 24 hours"). |
 | `get_run` | read-only | One run's result, parameters and times, and the last attempt of each task. |
 | `get_run_error` | read-only | Error, trace and logs of every task that failed by itself, followed into loops and jobs started by jobs. Takes a `run_id`, or a `job_id` for its last failed run. Usually the diagnosis starting point. |
+| `run_job` | mutating | Start a new run of the whole job, optionally with job parameters. |
+| `cancel_run` | mutating | Cancel a run that is running or waiting. |
+| `repair_run` | mutating | Run the failed tasks of a finished run again, and the tasks that depend on them, with the job as it is defined now. Tasks that succeeded are kept. |
 
 `list_jobs` and `list_job_runs` return 100 rows unless you set `limit` (up to 1,000), and say when there are more. Traces and logs are cut to their last 4,000 characters. At most 10 failed tasks are shown per run.
+
+According to [Databricks' documentation](https://docs.databricks.com/aws/en/jobs/repair-job-failures), a run can be repaired only if its job has two or more tasks and none were added or removed since. Otherwise use `run_job`. A repaired task starts from its beginning, so a task that already wrote part of its output may write it twice.
 
 ### History (4 tools)
 
@@ -146,7 +187,7 @@ schemas.py          MCP tool schemas
 tools/
   workspaces.py     your Databricks logins, and the connection to the workspace of a call
   jobs.py           reading and changing jobs
-  runs.py           runs, and finding the real error behind a failed run
+  runs.py           runs, repairs, and finding the real error behind a failed run
   history.py        undo, redo, rollback and saved states
 ```
 

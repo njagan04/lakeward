@@ -31,6 +31,7 @@ READS = {
     "get_run_error",
     "list_snapshots",
 }
+RUNS = {"run_job", "cancel_run", "repair_run"}
 CHANGES = {"create_job", "update_job_definition", "delete_job"}
 MOVES = {"back_definition", "forward_definition", "rollback_definition"}
 
@@ -62,7 +63,7 @@ class ToolsTest(DatabricksTest):
         return self.fake.settings(job_id)["description"]
 
     def test_every_tool_is_covered(self):
-        self.assertEqual({t.name for t in schemas.TOOLS}, READS | CHANGES | MOVES)
+        self.assertEqual({t.name for t in schemas.TOOLS}, READS | RUNS | CHANGES | MOVES)
 
     async def test_reads(self):
         job_id = self.fake.add_job(JOB)
@@ -110,6 +111,26 @@ class ToolsTest(DatabricksTest):
                 if tool != "list_workspaces":
                     self.assertEqual(answer["workspace"], self.fake.host)
         self.assertEqual(self.fake.changes, [])
+
+    async def test_runs_are_started_cancelled_and_repaired(self):
+        job_id = self.fake.add_job(JOB)
+        started = await self.call("run_job", job_id=job_id, parameters={"day": "monday"}, reason="why")
+        run_id = started["run_id"]
+        self.assertEqual((await self.call("get_run", run_id=run_id))["parameters"], {"day": "monday"})
+        await self.call("cancel_run", run_id=run_id, reason="why")
+        self.assertEqual((await self.call("get_run", run_id=run_id))["result"], "CANCELED")
+        failed = self.fake.add_run(job_id, "FAILED", [self.fake.task("load"), self.fake.task("clean", "SUCCESS")])
+        await self.call("repair_run", run_id=failed, reason="why")
+        tasks = {t["task_key"]: t for t in (await self.call("get_run", run_id=failed))["tasks"]}
+        self.assertPart({"result": "RUNNING", "attempt": 1}, tasks["load"])
+        self.assertPart({"result": "SUCCESS", "attempt": 0}, tasks["clean"])
+
+    async def test_a_lost_answer_does_not_start_a_second_run(self):
+        job_id = self.fake.add_job(JOB)
+        self.fake.lose = 1
+        started = await self.call("run_job", job_id=job_id, reason="why")
+        self.assertEqual([str(r) for r in self.fake.runs], [started["run_id"]])
+        self.assertEqual(len({body["idempotency_token"] for _, body in self.fake.changes}), 1)
 
     async def test_a_lost_answer_does_not_create_a_second_job(self):
         """Two jobs would both run on the same schedule."""
@@ -436,7 +457,10 @@ class ToolsTest(DatabricksTest):
         async with connect(app.server) as session:
             offered = {t.name for t in (await session.list_tools()).tools}
         self.assertEqual(offered, READS)
-        for tool, arguments in (("delete_job", {"job_id": job_id, "confirm_delete": True}),):
+        for tool, arguments in (
+            ("delete_job", {"job_id": job_id, "confirm_delete": True}),
+            ("run_job", {"job_id": job_id}),
+        ):
             refused, text = await self.ask(tool, **arguments, reason="why")
             self.assertTrue(refused)
             self.assertIn("--allow-writes", text)
