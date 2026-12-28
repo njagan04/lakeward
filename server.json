@@ -11,18 +11,12 @@
   "packages": [
     {
       "registryType": "pypi",
-      "identifier": "lakeward",
+      "identifier": "lakeward-adf",
       "version": "0.2.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
-      },
-      "packageArguments": [
-        {
-          "type": "positional",
-          "value": "adf"
-        }
-      ]
+      }
     }
   ]
 }

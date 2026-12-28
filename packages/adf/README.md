@@ -1,3 +1,5 @@
+<!-- mcp-name: io.github.njagan04/lakeward-adf -->
+
 # Azure Data Factory MCP server
 
 Server `lakeward-adf` · 49 tools · [back to overview](https://github.com/njagan04/lakeward#readme)
@@ -36,7 +38,7 @@ az login
   "mcpServers": {
     "adf": {
       "command": "uvx",
-      "args": ["--from", "lakeward", "lakeward-adf"]
+      "args": ["lakeward-adf"]
     }
   }
 }
@@ -45,7 +47,7 @@ az login
 Claude Code:
 
 ```bash
-claude mcp add adf -- uvx --from lakeward lakeward-adf
+claude mcp add adf -- uvx lakeward-adf
 ```
 
 Then ask, for example, "List my data factories" or "Why did `daily_sales_load` fail in `my-factory`?". The server starts read-only (26 tools that only read); add `--allow-writes` to the args to also expose the tools that change the factory. From a local clone, use `"command": "uv", "args": ["run", "--directory", "/path/to/lakeward", "lakeward-adf"]`.

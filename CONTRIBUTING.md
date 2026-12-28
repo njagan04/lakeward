@@ -5,7 +5,7 @@ Issues and pull requests are welcome. For a new platform or a large change, plea
 ## Development
 
 ```bash
-uv sync
+uv sync --all-packages
 uv run python -m unittest discover -s tests
 uv run python -m unittest discover -s packages/core/tests
 uv run python -m unittest discover -s packages/adf/tests
@@ -35,7 +35,7 @@ Every platform server in this repository (Azure Data Factory today; Databricks, 
 
 1. Open an issue describing the platform, the target it works on, and the first tools.
 2. Create `packages/<platform>/` following the layout of `packages/adf/` (`pyproject.toml`, `README.md`, `lakeward_<platform>/`, `tests/`). The tests need no cloud access.
-3. Add the platform to `lakeward/cli.py`, its package to the root `pyproject.toml`, and its tests to the CI and release workflows.
+3. Add its tests to the CI and release workflows, and the package to the `publish` job in `release.yml`.
 4. Add a row to the platforms table in the root `README.md`.
 
 Code shared by every server lives in `packages/core/` (`lakeward-core`): the server itself with its read-only filter, the audit log, checkpoints, tool search and HTTP mode. A platform calls `state.use("<platform>")` in its `__init__.py` and hands a `PlatformServer` its tools, instructions and the function that runs a tool; see `packages/adf/lakeward_adf/server.py`.

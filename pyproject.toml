@@ -1,39 +1,12 @@
-[project]
-name = "lakeward"
-version = "0.2.0"
-description = "Open MCP servers for data platforms with safe, reversible writes: Azure Data Factory first; Databricks, Fabric, Synapse and dbt next."
-readme = "README.md"
-license = "MIT"
-license-files = ["LICENSE"]
-requires-python = ">=3.11"
-dependencies = ["lakeward-adf==0.2.0"]  # released together, always the same version
-keywords = ["mcp", "model-context-protocol", "azure-data-factory", "databricks", "microsoft-fabric", "synapse", "dbt", "data-engineering", "dataops"]
-
-[project.urls]
-Repository = "https://github.com/njagan04/lakeward"
-
-# `lakeward <platform>`, and the command `uvx --from lakeward lakeward-adf` has used since v0.1.0.
-[project.scripts]
-lakeward = "lakeward.cli:main"
-lakeward-adf = "lakeward_adf.server:main"
-
+# The repository itself is not a package: each folder in packages/ is published on its own.
 [tool.uv.workspace]
 members = ["packages/*"]
 
 [tool.uv.sources]
-lakeward-adf = { workspace = true }
 lakeward-core = { workspace = true }
 
 [dependency-groups]
 dev = ["ruff>=0.9"]
-
-[build-system]
-requires = ["uv_build==0.14.0"]
-build-backend = "uv_build"
-
-[tool.uv.build-backend]
-module-name = "lakeward"
-module-root = ""
 
 [tool.ruff]
 line-length = 120
