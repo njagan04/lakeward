@@ -79,6 +79,34 @@ class DriftTest(unittest.TestCase):
         self.assertEqual(applied, [A])
         self.assertEqual(cp._find_snapshot(KIND, FACTORY, NAME, "outside-edit")["definition"], STUDIO_EDIT)
 
+    def test_an_older_outside_edit_can_be_restored_after_another_one(self):
+        """Also in two calls, the question and the yes: the first already saves the newer edit."""
+        self.push(A, "a")
+        cp.ensure_baseline(KIND, FACTORY, NAME, STUDIO_EDIT, reason="update")
+        self.push(B, "b")
+        applied = []
+
+        def move(apply_fn):
+            return cp.navigate(
+                KIND,
+                FACTORY,
+                NAME,
+                "pipeline_name",
+                None,
+                "undo",
+                False,
+                delete_fn=lambda: None,
+                apply_fn=apply_fn,
+                live_fn=lambda: {"activities": [{"name": "edited again"}]},
+                state_name="outside-edit",
+            )
+
+        asked = move(lambda d: {"requires_confirmation": True})
+        self.assertEqual(asked["target_state"], "outside-edit")
+        move(applied.append)
+        self.assertEqual(applied, [STUDIO_EDIT])
+        self.assertEqual(self.names(), ["a", "outside-edit", "b", "outside-edit-2"])
+
 
 if __name__ == "__main__":
     unittest.main()

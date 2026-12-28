@@ -113,8 +113,10 @@ def _read_cursor(kind: str, target_name: str, resource_name: str, entries: list[
     return entries[-1]["sequence"]
 
 
-def _write_cursor(kind: str, target_name: str, resource_name: str, sequence: int) -> None:
-    _cursor_path(kind, target_name, resource_name).write_text(json.dumps({"sequence": sequence}))
+def _write_cursor(kind: str, target_name: str, resource_name: str, sequence: int, live: str | None = None) -> None:
+    """`live`: the hash of what the platform made of that state, if it was read back (see navigate)."""
+    cursor = {"sequence": sequence, **({"live": live} if live else {})}
+    _cursor_path(kind, target_name, resource_name).write_text(json.dumps(cursor))
 
 
 def _slugify(text: str) -> str:
@@ -201,8 +203,16 @@ def _record_drift(kind: str, target_name: str, resource_name: str, live_definiti
         return False
     cursor = _read_cursor(kind, target_name, resource_name, entries)
     current = next((e for e in entries if e["sequence"] == cursor), entries[-1])
-    if _hash_definition(live_definition) == current["hash"]:
+    path = _cursor_path(kind, target_name, resource_name)
+    ours = {
+        current["hash"],
+        json.loads(path.read_text()).get("live", current["hash"]) if path.exists() else current["hash"],
+    }
+    if _hash_definition(live_definition) in ours:
         return False
+    # Each gets its own name: a rollback to one, asked about first and then confirmed, must not
+    # find a newer one of the same name the second time.
+    before = sum(e["state_name"].startswith("outside-edit") for e in entries)
     push_snapshot(
         kind,
         target_name,
@@ -210,7 +220,7 @@ def _record_drift(kind: str, target_name: str, resource_name: str, live_definiti
         definition=live_definition,
         reason="changed outside this server",
         change_summary="found changed outside this server before a write",
-        state_name="outside-edit",
+        state_name=f"outside-edit-{before + 1}" if before else "outside-edit",
         action="exists" if live_definition is not None else "create",
     )
     return True
@@ -276,6 +286,7 @@ def navigate(
     apply_fn: Callable[[dict], dict | None],
     live_fn: Callable[[], dict | None],
     state_name: str | None = None,
+    read_back_fn: Callable[[], dict | None] | None = None,
 ) -> dict:
     """
     Shared rollback/back/forward engine for every resource kind: moves to the checkpoint
@@ -285,6 +296,8 @@ def navigate(
     returns an error dict on failure, None on success; `live_fn` returns the live definition
     (None if it doesn't exist) so outside edits are snapshotted before the move. Only the
     cursor moves, never the index (see _step_snapshot).
+    `read_back_fn` returns the live definition after the move, for a platform that fills in defaults:
+    without it, the next move would take those for an edit made outside, and lose the way forward.
     """
     _record_drift(kind, target_name, resource_name, live_fn())
     if state_name is None:
@@ -319,6 +332,11 @@ def navigate(
 
     error = apply_fn(target["definition"])
     if error:
-        return error
+        # A question for the human has to say what they agree to.
+        return {**error, "target_state": target["state_name"]} if error.get("requires_confirmation") else error
+    # Written before the read back too: if that fails, the move was still made.
     _write_cursor(kind, target_name, resource_name, target["sequence"])
+    if read_back_fn:
+        live = _hash_definition(read_back_fn())
+        _write_cursor(kind, target_name, resource_name, target["sequence"], live)
     return {name_key: resource_name, "moved_to": target["state_name"], "reason": reason}

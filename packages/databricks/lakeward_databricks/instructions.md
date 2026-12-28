@@ -56,7 +56,7 @@ edits, because it replaces everything. Then check its answer, and tell the human
 - `removed_settings`: settings and tasks the job had before and no longer has. If you didn't mean
   to remove them, undo.
 - `outside_edit_replaced`: someone changed the job in the meantime and your update replaced their
-  version, which is saved as `outside-edit`. Read the job again before each update to avoid this.
+  version, saved as the newest `outside-edit`. Read the job again before each update to avoid this.
 - `runs_as_changed`: the job now runs as another identity, which may lack access to its data.
 delete_job, and an undo that would delete the job, first answer requires_confirmation. Ask the
 human, and pass confirm_delete=true only after they explicitly agree.

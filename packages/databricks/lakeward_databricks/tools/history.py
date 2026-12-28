@@ -1,6 +1,8 @@
 """Undo, redo, rollback and saved states. The first argument after the workspace is the kind of
 resource, as in the other Lakeward servers; jobs are the only one so far."""
 
+from databricks.sdk.errors import DatabricksError
+
 from lakeward_core import checkpoints
 from lakeward_databricks.tools import jobs
 from lakeward_databricks.tools.workspaces import Workspace
@@ -49,6 +51,12 @@ def _move(
                 new_id = str(workspace.post("2.2/jobs/create", definition)["job_id"])
             return None
 
+        def read_back() -> dict | None:
+            try:
+                return (jobs.live(workspace, new_id or job_id) or {}).get("settings")
+            except (DatabricksError, OSError):  # the move was made; a new job_id must still be told
+                return None
+
         def delete() -> None:
             if job:
                 workspace.post("2.2/jobs/delete", {"job_id": int(job_id)})
@@ -63,6 +71,7 @@ def _move(
             apply_fn=apply,
             live_fn=lambda: job["settings"] if job else None,
             state_name=state_name,
+            read_back_fn=read_back,
         )
         if new_id is None:
             return result

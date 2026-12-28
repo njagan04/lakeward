@@ -11,7 +11,7 @@ _NAMES = ("task_key", "job_cluster_key", "environment_key", "name", "key")
 
 _OUTSIDE_EDIT = (
     "Someone changed this job outside this server since its last saved state. Their version was saved as "
-    "'outside-edit' before this update replaced it: check that your definition includes their change."
+    "the newest 'outside-edit' before this update replaced it: check that your definition includes their change."
 )
 
 
