@@ -21,7 +21,7 @@ _PAGE = 24  # Databricks: "less than 25"
 _FINE = ("SUCCESS", "EXCLUDED", "DISABLED")
 
 
-def _time(ms: int | None) -> str | None:
+def shown_time(ms: int | None) -> str | None:
     return datetime.fromtimestamp(ms / 1000, UTC).isoformat(timespec="seconds") if ms else None
 
 
@@ -38,8 +38,8 @@ def _row(run: dict) -> dict:
         "name": run.get("run_name"),
         "result": _result(run),
         "message": run.get("state", {}).get("state_message") or None,
-        "start": _time(run.get("start_time")),
-        "end": _time(run.get("end_time")),
+        "start": shown_time(run.get("start_time")),
+        "end": shown_time(run.get("end_time")),
         "started_by": run.get("trigger"),
         "url": run.get("run_page_url"),
     }
@@ -106,8 +106,8 @@ def get_run(workspace: Workspace, run_id: str) -> dict:
                 "run_id": str(t["run_id"]),
                 "result": _result(t),
                 "attempt": t.get("attempt_number", 0),
-                "start": _time(t.get("start_time")),
-                "end": _time(t.get("end_time")),
+                "start": shown_time(t.get("start_time")),
+                "end": shown_time(t.get("end_time")),
             }
             for t in _latest(run.get("tasks", []))
         ],

@@ -5,7 +5,7 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 ## [Unreleased]
 
 ### Added
-- **Databricks jobs:** a new server, `lakeward-databricks` (`uvx lakeward-databricks`, 17 tools), finds the task that really failed in a run, edits jobs, repairs, starts and cancels runs, and undoes changes. It uses the logins in `~/.databrickscfg` or the `DATABRICKS_*` variables and is read-only by default. Tested on Azure Databricks ([README](https://github.com/njagan04/lakeward/blob/main/packages/databricks/README.md)).
+- **Databricks jobs:** a new server, `lakeward-databricks` (`uvx lakeward-databricks`, 20 tools), finds the task that really failed in a run, edits jobs, repairs, starts and cancels runs, and undoes changes. It uses the logins in `~/.databrickscfg` or the `DATABRICKS_*` variables and is read-only by default. Tested on Azure Databricks ([README](https://github.com/njagan04/lakeward/blob/main/packages/databricks/README.md)).
 
 ### Changed
 - **Breaking:** the Azure Data Factory server is now the package `lakeward-adf`: start it with `uvx lakeward-adf`. The `lakeward` package gets no more versions, and the `lakeward adf` command is gone. Each platform is its own package, so you install only the ones you use. The Python module is now `lakeward_adf` instead of `mcp_adf`, which matters only if you start it with `python -m`.

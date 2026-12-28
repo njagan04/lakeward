@@ -1,12 +1,12 @@
 # Databricks MCP server
 
-Server `lakeward-databricks` · 17 tools · [back to overview](https://github.com/njagan04/lakeward#readme)
+Server `lakeward-databricks` · 20 tools · [back to overview](https://github.com/njagan04/lakeward#readme)
 
 Gives an MCP client operational access to the jobs of every Databricks workspace you have a login for. Point it at a failed run and the assistant finds the task that really failed, reads its error and the job's definition, proposes a fix, applies it after you approve, repairs the run, and undoes the change if the fix did not work.
 
-> **This server is new.** Every tool has been tested on a real Azure Databricks workspace, with a user's login. AWS, Google Cloud and service principals have not been tried yet. Try it on a test workspace first, and please [report what doesn't work](https://github.com/njagan04/lakeward/issues).
+> **This server is new.** Every tool for jobs and runs has been tested on a real Azure Databricks workspace, with a user's login. AWS, Google Cloud and service principals have not been tried yet. Try it on a test workspace first, and please [report what doesn't work](https://github.com/njagan04/lakeward/issues).
 
-It works on jobs and their runs. It does not read or change notebooks, clusters, tables or Lakeflow pipelines.
+It works on jobs and their runs, and reads all-purpose clusters. It does not read or change notebooks, tables or Lakeflow pipelines.
 
 ## Contents
 
@@ -62,7 +62,7 @@ Claude Code:
 claude mcp add databricks -- uvx lakeward-databricks
 ```
 
-Then ask, for example, "List my Databricks workspaces" or "Why did the job `daily_sales_load` fail?". The server starts read-only (8 tools that only read). Add `--allow-writes` to the args to also expose the 9 tools that change the workspace. From a local clone, use `"command": "uv", "args": ["run", "--directory", "/path/to/lakeward", "--package", "lakeward-databricks", "lakeward-databricks"]`.
+Then ask, for example, "List my Databricks workspaces" or "Why did the job `daily_sales_load` fail?". The server starts read-only (11 tools that only read). Add `--allow-writes` to the args to also expose the 9 tools that change the workspace. From a local clone, use `"command": "uv", "args": ["run", "--directory", "/path/to/lakeward", "--package", "lakeward-databricks", "lakeward-databricks"]`.
 
 ## Configuration
 
@@ -129,6 +129,7 @@ Give the identity the server runs as the smallest permission that covers what yo
 | `list_jobs`, `get_job_definition`, `list_job_runs`, `get_run`, `get_run_error` | CAN VIEW. Databricks lists the logs of a run under CAN MANAGE RUN, so `get_run_error` may show less without it |
 | `run_job`, `cancel_run`, `repair_run` | CAN MANAGE RUN. The documentation names running and cancelling, but not repairing |
 | `update_job_definition`, `delete_job`, `back_definition`, `forward_definition`, `rollback_definition` | CAN MANAGE, or being the job's owner |
+| `list_clusters`, `get_cluster_definition`, `get_cluster_events` | CAN ATTACH TO, on the cluster |
 | `create_job`, and an undo that creates a deleted job again | No permission on a job, since there is none yet. Whoever creates a job becomes its owner |
 | `list_workspaces`, `list_snapshots` | None (they read local files) |
 | `whoami` | None on a job (it asks Databricks who you are) |
@@ -143,7 +144,7 @@ Give the identity the server runs as the smallest permission that covers what yo
 
 ## Tool reference
 
-17 tools. **Read-only** tools cannot change anything. **Mutating** tools require a `reason`, and clients that follow the MCP annotations ask you before running them. Job and run ids are text, because some clients can't hold numbers that long exactly.
+20 tools. **Read-only** tools cannot change anything. **Mutating** tools require a `reason`, and clients that follow the MCP annotations ask you before running them. Job and run ids are text, because some clients can't hold numbers that long exactly.
 
 ### Workspaces (2 tools)
 
@@ -177,6 +178,16 @@ Give the identity the server runs as the smallest permission that covers what yo
 
 Databricks refuses a [repair](https://docs.databricks.com/aws/en/jobs/repair-job-failures) if tasks or their dependencies changed since the run; use `run_job` then. A run that was started by a task of another job is repaired through the run of that other job. A repaired task starts from its beginning, so a task that already wrote part of its output may write it twice.
 
+### Clusters (3 tools)
+
+These are for all-purpose clusters, the ones people share. The cluster a job makes for itself is part of the job's definition.
+
+| Tool | Type | What it's for |
+|---|---|---|
+| `list_clusters` | read-only | The clusters with state, Spark version, node type, size and the idle minutes after which they stop. |
+| `get_cluster_definition` | read-only | A cluster's state, why it stopped, and its full definition. |
+| `get_cluster_events` | read-only | What happened to a cluster, newest first: starts, stops and why, resizes, lost nodes, failed init scripts. |
+
 ### History (4 tools)
 
 Undo and redo for jobs. Each takes `resource_type` (always `job` for now) and the job's `id`.
@@ -198,6 +209,7 @@ tools/
   workspaces.py     your Databricks logins, and the connection to the workspace of a call
   jobs.py           reading and changing jobs
   runs.py           runs, repairs, and finding the real error behind a failed run
+  clusters.py       reading clusters
   history.py        undo, redo, rollback and saved states
 ```
 

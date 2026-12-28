@@ -1,5 +1,5 @@
 """An in-memory Databricks workspace on localhost. The real SDK client talks to it, so a wrong URL,
-parameter or login fails here as it would there. Knows the parts of the Jobs API 2.2 the tools use."""
+parameter or login fails here as it would there. Knows the parts of the Jobs API 2.2 and the Clusters API 2.1 the tools use."""
 
 import asyncio
 import base64
@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
+from databricks.sdk.service.compute import ClusterSpec
 from databricks.sdk.service.jobs import JobSettings
 from mcp.shared.memory import create_connected_server_and_client_session as connect
 
@@ -62,7 +63,9 @@ class FakeDatabricks:
         self.jobs: dict[int, dict] = {}
         self.runs: dict[int, dict] = {}  # job runs, and the runs of their tasks and iterations
         self.outputs: dict[int, dict] = {}  # by the run_id of a task
-        self.forbidden: set[int] = set()  # ids of jobs and runs the user may not see
+        self.clusters: dict[str, dict] = {}
+        self.events: dict[str, list[dict]] = {}  # by cluster_id
+        self.forbidden: set[int | str] = set()  # ids of what the user may not see
         self.read_only = False  # the user may look, but not change anything
         self.requests: list[tuple[str, str, dict, str | None]] = []  # (method, path, query or body, token)
         self.workspace_id: str | None = "42"  # None: a host that several workspaces share
@@ -79,7 +82,7 @@ class FakeDatabricks:
             def handle_request(self):
                 data = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 path, _, query = self.path.partition("?")
-                query = dict(urllib.parse.parse_qsl(query))
+                query = {k: v if v[1:] else v[0] for k, v in urllib.parse.parse_qs(query).items()}
                 with fake._lock:
                     status, reply = fake.answer(self.command, path, query, data, self.headers)
                     if fake.lose and self.command == "POST" and status == 200:
@@ -112,9 +115,8 @@ class FakeDatabricks:
     @property
     def changes(self) -> list[tuple[str, dict]]:
         """(path, body) of every request that changes something."""
-        return [
-            (path, body) for method, path, body, _ in self.requests if path.startswith("jobs/") and method == "POST"
-        ]
+        reads = ("clusters/events",)  # a POST, but it changes nothing
+        return [(path, body) for method, path, body, _ in self.requests if method == "POST" and path not in reads]
 
     def add_job(self, settings: dict) -> str:
         job_id = next(self._ids)
@@ -210,13 +212,53 @@ class FakeDatabricks:
                 return 200, {"userName": USER, "displayName": "Some One", "active": True}
             name = path.removeprefix("jobs/").replace("/", "_").replace("-", "_")
             handler = getattr(self, f"_{method.lower()}_{name}", None)
-            if not path.startswith("jobs/") or not handler:
+            if not path.startswith(("jobs/", "clusters/")) or not handler:
                 raise Refused(404, "ENDPOINT_NOT_FOUND", f"No API found for '{method} /{path}'")
             if method == "POST" and self.read_only:
                 raise Refused(403, "PERMISSION_DENIED", "User does not have Manage permissions.")
             return 200, copy.deepcopy(handler(**body))
         except Refused as refused:
             return refused.reply
+
+    # Clusters: `spec` is what the user set, the fields around it also hold what Databricks filled in.
+
+    def add_cluster(self, state: str = "TERMINATED", source: str = "UI", **spec) -> str:
+        cluster_id = f"0101-120000-{next(self._ids)}"
+        self.clusters[cluster_id] = {"cluster_id": cluster_id, "state": state, "cluster_source": source}
+        self._set_cluster(cluster_id, spec)
+        self.events[cluster_id] = []
+        return cluster_id
+
+    def _set_cluster(self, cluster_id: str, spec: dict) -> None:
+        spec = {k: v for k, v in spec.items() if k == NEWER_SETTING or k in ClusterSpec.__dataclass_fields__}
+        filled_in = {
+            "creator_user_name": USER,
+            "enable_elastic_disk": True,
+            "driver_node_type_id": spec["node_type_id"],
+        }
+        kept = {k: self.clusters[cluster_id][k] for k in ("cluster_id", "state", "cluster_source")}
+        self.clusters[cluster_id] = {**filled_in, **spec, **kept, "spec": spec}
+
+    def _cluster(self, cluster_id: str) -> dict:
+        if cluster_id in self.forbidden:
+            raise Refused(403, "PERMISSION_DENIED", f"{USER} does not have Attach permissions on {cluster_id}")
+        if cluster_id not in self.clusters:
+            raise _invalid(f"Cluster {cluster_id} does not exist")
+        return self.clusters[cluster_id]
+
+    def _get_clusters_get(self, cluster_id):
+        return self._cluster(cluster_id)
+
+    def _get_clusters_list(self, page_size=20, page_token=None, **filters):
+        sources = filters.get("filter_by.cluster_sources")
+        found = [c for c in self.clusters.values() if not sources or c["cluster_source"] in sources]
+        rows = [{k: v for k, v in c.items() if k != "spec"} for c in found]
+        return self._rows("clusters", rows, page_size, 100, page_token)
+
+    def _post_clusters_events(self, cluster_id, order="DESC", page_size=50, page_token=None):
+        self._cluster(cluster_id)
+        rows = sorted(self.events[cluster_id], key=lambda e: e["timestamp"], reverse=order == "DESC")
+        return {"next_page_token": "", **self._rows("events", rows, page_size, 500, page_token)}
 
     def _job(self, job_id) -> dict:
         if int(job_id) in self.forbidden:

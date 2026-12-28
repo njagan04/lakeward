@@ -33,6 +33,8 @@ READS = {
 }
 RUNS = {"run_job", "cancel_run", "repair_run"}
 CHANGES = {"create_job", "update_job_definition", "delete_job"}
+# Tested in test_clusters.py.
+CLUSTER_READS = {"list_clusters", "get_cluster_definition", "get_cluster_events"}
 MOVES = {"back_definition", "forward_definition", "rollback_definition"}
 
 
@@ -63,7 +65,7 @@ class ToolsTest(DatabricksTest):
         return self.fake.settings(job_id)["description"]
 
     def test_every_tool_is_covered(self):
-        self.assertEqual({t.name for t in schemas.TOOLS}, READS | RUNS | CHANGES | MOVES)
+        self.assertEqual({t.name for t in schemas.TOOLS}, READS | RUNS | CHANGES | MOVES | CLUSTER_READS)
 
     async def test_reads(self):
         job_id = self.fake.add_job(JOB)
@@ -456,7 +458,7 @@ class ToolsTest(DatabricksTest):
         app.server._tool_cache.clear()
         async with connect(app.server) as session:
             offered = {t.name for t in (await session.list_tools()).tools}
-        self.assertEqual(offered, READS)
+        self.assertEqual(offered, READS | CLUSTER_READS)
         for tool, arguments in (
             ("delete_job", {"job_id": job_id, "confirm_delete": True}),
             ("run_job", {"job_id": job_id}),

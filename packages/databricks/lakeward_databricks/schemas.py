@@ -7,6 +7,8 @@ _WORKSPACE = {"workspace": {"type": "string", "description": "From list_workspac
 _ID = {"type": "string", "pattern": "^[0-9]+$"}
 _JOB = {"job_id": {**_ID, "description": "From list_jobs."}}
 _RUN = {"run_id": {**_ID, "description": "From list_job_runs."}}
+_CLUSTER_ID = {"type": "string", "pattern": "^[A-Za-z0-9-]+$"}
+_CLUSTER = {"cluster_id": {**_CLUSTER_ID, "description": "From list_clusters."}}
 _RESOURCE = {"resource_type": {"type": "string", "enum": ["job"]}, "id": {**_ID, "description": "The job_id."}}
 _REASON = {"reason": {"type": "string", "description": "Why, shown in the approval dialog."}}
 _STATE_NAME = {"state_name": {"type": "string", "description": "Optional name for the saved state."}}
@@ -109,7 +111,7 @@ TOOLS = [
     ),
     _tool(
         "update_job_definition",
-        "Replace a job's whole definition with `definition` (the one get_job_definition returns, with your edits; there is no partial patch). Saves the current state first; undo with back_definition. The answer lists what was removed and what Databricks did not store.",
+        "Replace a job's whole definition with `definition` (the one get_job_definition returns, with your edits; there is no partial patch). Saves the current state first; undo with back_definition. The answer lists what was removed and what Databricks did not store as sent.",
         {
             **_JOB,
             "definition": {"type": "object", "description": "The whole edited definition."},
@@ -147,6 +149,23 @@ TOOLS = [
         _RUN,
         ("run_id",),
         idempotentHint=False,
+    ),
+    _tool(
+        "list_clusters",
+        "All-purpose clusters: cluster_id, name, state, Spark version, node type, workers, idle minutes until they stop, creator. Not the clusters jobs make for themselves: those are in the job's definition.",
+        _LIMIT,
+    ),
+    _tool(
+        "get_cluster_definition",
+        "A cluster's state, why it stopped, and its full `definition` (Spark version, node types, size, Spark settings).",
+        _CLUSTER,
+        ("cluster_id",),
+    ),
+    _tool(
+        "get_cluster_events",
+        "What happened to a cluster, newest first: starts, stops and their reason, resizes, lost nodes, failed init scripts, driver problems. Use when a cluster stops, doesn't start or is slow.",
+        {**_CLUSTER, "limit": {**_LIMIT["limit"], "default": 50, "maximum": 500}},
+        ("cluster_id",),
     ),
     _tool(
         "list_snapshots",
