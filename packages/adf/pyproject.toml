@@ -1,0 +1,28 @@
+[project]
+name = "lakeward-adf"
+version = "0.3.0"
+description = "MCP server for Azure Data Factory: diagnose, fix and roll back pipelines, with a reason, approval, snapshot and audit on every change."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+    "lakeward-core==0.3.0",  # released together, always the same version; brings mcp along
+    "azure-mgmt-datafactory>=6.1.0,<7",  # tested major
+    "azure-identity>=1.25.3",
+]
+keywords = ["mcp", "model-context-protocol", "azure-data-factory", "data-engineering", "dataops"]
+
+[project.urls]
+Repository = "https://github.com/njagan04/lakeward"
+
+[project.scripts]
+lakeward-adf = "lakeward_adf.server:main"
+
+[build-system]
+requires = ["uv_build==0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "lakeward_adf"
+module-root = ""

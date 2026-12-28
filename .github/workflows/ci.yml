@@ -20,13 +20,16 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           python-version: ${{ matrix.python }}
-      - run: uv sync --locked
+      - run: uv sync --locked --all-packages
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - name: Tests, which must not write to the home folder
         run: |
           export HOME="$(mktemp -d)"
           .venv/bin/python -W ignore -m unittest discover -s tests -v
+          .venv/bin/python -W ignore -m unittest discover -s packages/core/tests -v
+          .venv/bin/python -W ignore -m unittest discover -s packages/adf/tests -v
+          .venv/bin/python -W ignore -m unittest discover -s packages/databricks/tests -v
           test ! -e "$HOME/.lakeward" || { echo "tests wrote to ~/.lakeward"; exit 1; }
 
   # Its own job, not part of the matrix: the branch rules require each check by its name.
@@ -42,10 +45,13 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           python-version: "3.13"
-      - run: uv sync --locked
+      - run: uv sync --locked --all-packages
       - name: Tests, which must not write to the home folder
         run: |
           home="$(mktemp -d)"
           export USERPROFILE="$(cygpath -w "$home")"
           .venv/Scripts/python -W ignore -m unittest discover -s tests -v
+          .venv/Scripts/python -W ignore -m unittest discover -s packages/core/tests -v
+          .venv/Scripts/python -W ignore -m unittest discover -s packages/adf/tests -v
+          .venv/Scripts/python -W ignore -m unittest discover -s packages/databricks/tests -v
           test ! -e "$home/.lakeward" || { echo "tests wrote to ~/.lakeward"; exit 1; }

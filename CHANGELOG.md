@@ -4,6 +4,23 @@ Notable changes to Lakeward, newest first. Versions follow [semantic versioning]
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+### Added
+- **Databricks jobs:** a new server, `lakeward-databricks` (`uvx lakeward-databricks`, 24 tools), finds the task that really failed in a run, edits jobs, repairs, starts and cancels runs, and undoes changes. It uses the logins in `~/.databrickscfg` or the `DATABRICKS_*` variables and is read-only by default. Tested on Azure Databricks ([README](https://github.com/njagan04/lakeward/blob/main/packages/databricks/README.md)).
+- **Databricks clusters:** the same server reads, starts, restarts, stops and changes all-purpose clusters, with undo. A change that would restart a running cluster asks first.
+
+### Changed
+- **Breaking:** the Azure Data Factory server is now the package `lakeward-adf`: start it with `uvx lakeward-adf`. The `lakeward` package gets no more versions, and the `lakeward adf` command is gone. Each platform is its own package, so you install only the ones you use. The Python module is now `lakeward_adf` instead of `mcp_adf`, which matters only if you start it with `python -m`.
+- What every platform's server needs (audit log, undo history, tool search, HTTP mode) is in a shared package, `lakeward-core`, installed along with the server. Existing history keeps working.
+- The first read of a definition asks Azure once instead of three times: a factory search is remembered for the calls that follow, together with its Git connection.
+
+### Fixed
+- **Security:** on Linux and macOS the undo history and the audit log can be opened only by the user running the server. Other users of the same machine could read them before; existing folders are restricted at the next start.
+- A brief network failure no longer fails `list_factories` or the first call to a factory: listing the subscriptions is tried again, like every other Azure call.
+- A connection that hangs is given up after 10 seconds and tried again, instead of after 300.
+- Rolling back to an edit made outside the server could restore a newer one of the same name. Each is now saved under its own name (`outside-edit`, `outside-edit-2`).
+
 ## [0.2.0] - 2026-12-26
 
 v0.1.1 was tagged but never published, so this release has its changes too.
@@ -59,5 +76,6 @@ First public release: the Azure Data Factory MCP server, 67 tools.
 - Audit log of every call that records actions, not data.
 - Published to PyPI by Trusted Publishing with attestations.
 
+[0.3.0]: https://github.com/njagan04/lakeward/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/njagan04/lakeward/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/njagan04/lakeward/releases/tag/v0.1.0

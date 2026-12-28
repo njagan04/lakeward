@@ -22,17 +22,21 @@ jobs:
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - name: Tag must match the package version
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
-          [ "${GITHUB_REF_NAME#v}" = "$version" ] || { echo "tag $GITHUB_REF_NAME but pyproject.toml says $version"; exit 1; }
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' packages/core/pyproject.toml | head -1)
+          [ "${GITHUB_REF_NAME#v}" = "$version" ] || { echo "tag $GITHUB_REF_NAME but the packages say $version"; exit 1; }
       - name: The changelog section of this version becomes the release notes
         run: |
           mkdir notes
           awk -v v="${GITHUB_REF_NAME#v}" '/^## \[/ {on = index($0, "## [" v "]") == 1; next} on' CHANGELOG.md > notes/notes.md
           grep -q '[^[:space:]]' notes/notes.md || { echo "CHANGELOG.md has no section for $GITHUB_REF_NAME"; exit 1; }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-      - run: uv sync --locked
+      - run: uv sync --locked --all-packages
       - run: uv run python -W ignore -m unittest discover -s tests
-      - run: uv build
+      - run: uv run python -W ignore -m unittest discover -s packages/core/tests
+      - run: uv run python -W ignore -m unittest discover -s packages/adf/tests
+      - run: uv run python -W ignore -m unittest discover -s packages/databricks/tests
+      - name: Build each package into its own folder
+        run: for p in core adf databricks; do uv build --package "lakeward-$p" -o "dist/$p"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: dist
@@ -45,7 +49,11 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
-    environment: pypi  # approve each release in the repo's "pypi" environment
+    strategy:
+      max-parallel: 1  # in this order: the servers need the core
+      matrix:
+        package: [core, adf, databricks]
+    environment: pypi-${{ matrix.package }}  # approve each package; its PyPI project trusts this name
     permissions:
       id-token: write  # OIDC token for PyPI Trusted Publishing and attestations
     steps:
@@ -54,6 +62,8 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          packages-dir: dist/${{ matrix.package }}/
 
   github-release:
     needs: publish
@@ -77,18 +87,18 @@ jobs:
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
         id: attest
         with:
-          subject-path: dist/*
+          subject-path: dist/*/*
       - name: Create the release with the files and their signature
         env:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
           signature="lakeward-${GITHUB_REF_NAME#v}.intoto.jsonl"
           cp "$BUNDLE" "$signature"
-          for file in dist/*; do
+          for file in dist/*/*; do
             gh attestation verify "$file" --bundle "$signature" --repo "$GH_REPO" \
               --signer-workflow "$GH_REPO/.github/workflows/release.yml"
           done
-          gh release create "$GITHUB_REF_NAME" dist/* "$signature" --verify-tag \
+          gh release create "$GITHUB_REF_NAME" dist/*/* "$signature" --verify-tag \
             --title "Lakeward $GITHUB_REF_NAME" --notes-file notes/notes.md
 
   registry:
@@ -107,10 +117,11 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           for _ in $(seq 30); do
-            curl -sf "https://pypi.org/pypi/lakeward/$version/json" >/dev/null && exit 0
+            curl -sf "https://pypi.org/pypi/lakeward-adf/$version/json" >/dev/null &&
+              curl -sf "https://pypi.org/pypi/lakeward-databricks/$version/json" >/dev/null && exit 0
             sleep 10
           done
-          echo "lakeward $version not on PyPI after 5 minutes"; exit 1
+          echo "$version not on PyPI after 5 minutes"; exit 1
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
       - name: Download and verify mcp-publisher
         run: |
@@ -122,6 +133,6 @@ jobs:
             --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" "$archive"
           tar xzf "$archive" mcp-publisher
-      - run: ./mcp-publisher validate server.json
+      - run: for f in server.json packages/databricks/server.json; do ./mcp-publisher validate $f; done
       - run: ./mcp-publisher login github-oidc
-      - run: ./mcp-publisher publish server.json
+      - run: for f in server.json packages/databricks/server.json; do ./mcp-publisher publish $f; done

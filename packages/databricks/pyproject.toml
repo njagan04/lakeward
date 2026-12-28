@@ -1,0 +1,27 @@
+[project]
+name = "lakeward-databricks"
+version = "0.3.0"
+description = "MCP server for Databricks jobs and clusters: diagnose failed runs, fix and roll back changes, with a reason, approval, snapshot and audit on every change."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+    "lakeward-core==0.3.0",  # released together, always the same version; brings mcp along
+    "databricks-sdk>=0.180,<1",
+]
+keywords = ["mcp", "model-context-protocol", "databricks", "data-engineering", "dataops"]
+
+[project.urls]
+Repository = "https://github.com/njagan04/lakeward"
+
+[project.scripts]
+lakeward-databricks = "lakeward_databricks.server:main"
+
+[build-system]
+requires = ["uv_build==0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "lakeward_databricks"
+module-root = ""
