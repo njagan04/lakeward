@@ -10,8 +10,11 @@ from lakeward_databricks.tools.workspaces import Workspace
 _LISTS = ("tasks", "iterations", "job_clusters", "job_parameters", "repair_history")
 _TEXT = 4000  # characters kept of each trace and log
 _BRANCHES = 10  # failed tasks looked into per run
+_DEPTH = 5  # levels of jobs that run jobs
 # Not failures of the task itself: it never ran, because of another one.
 _KNOCK_ON = ("UPSTREAM_FAILED", "UPSTREAM_CANCELED")
+# Ended without a failure to look into.
+_STOPPED = ("CANCELED", "SKIPPED", "MAXIMUM_CONCURRENT_RUNS_REACHED")
 _PAGE = 24  # Databricks: "less than 25"
 _FINE = ("SUCCESS", "EXCLUDED", "DISABLED")
 
@@ -184,3 +187,42 @@ def _error(workspace: Workspace, task: dict, path: list[str], depth: int, cut: l
         "note": note,
     }
     return {k: v for k, v in row.items() if v is not None}
+
+
+def get_run_error(workspace: Workspace, run_id: str | None = None, job_id: str | None = None) -> dict:
+    if run_id is None:
+        if job_id is None:
+            return {"error": "run_id_or_job_id_missing"}
+        run_id = _last_failed(workspace, job_id)
+        if run_id is None:
+            return {
+                "job_id": job_id,
+                "errors": [],
+                "note": "None of its latest runs failed (cancelled and skipped ones not counted).",
+            }
+    run = _run(workspace, run_id)
+    if run is None:
+        return _not_found(run_id)
+    if not _broken(run) and not any(_broken(t) for t in _latest(run.get("tasks", []))):
+        return {**_row(run), "errors": [], "note": "This run did not fail."}
+    failed = [t for t in _latest(run.get("tasks", [])) if _broken(t)]
+    skipped = [t["task_key"] for t in failed if _result(t) in _KNOCK_ON]
+    cut: list[str] = []
+    return {
+        **_row(run),
+        "errors": _errors(workspace, run, [], _DEPTH, cut),
+        **({"not_run_because_of_these": skipped} if skipped else {}),
+        **({"more": " ".join(cut)} if cut else {}),
+    }
+
+
+def _last_failed(workspace: Workspace, job_id: str) -> str | None:
+    token = None
+    for _ in range(5):
+        page = workspace.get("2.2/jobs/runs/list", job_id=job_id, limit=_PAGE, completed_only="true", page_token=token)
+        for run in page.get("runs", []):
+            if _broken(run) and _result(run) not in _STOPPED:
+                return str(run["run_id"])
+        if not (token := page.get("next_page_token")):
+            break
+    return None

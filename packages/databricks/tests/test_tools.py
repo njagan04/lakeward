@@ -23,6 +23,7 @@ READS = {
     "get_job_definition",
     "list_job_runs",
     "get_run",
+    "get_run_error",
 }
 
 
@@ -72,6 +73,7 @@ class ToolsTest(DatabricksTest):
             ),
             "list_job_runs": ({}, {"runs": [run]}),
             "get_run": ({"run_id": run_id}, {**run, "parameters": {}}),
+            "get_run_error": ({"run_id": run_id}, run),
         }
         self.assertEqual(set(expected), READS)
         for tool, (arguments, part) in expected.items():

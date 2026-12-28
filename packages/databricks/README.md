@@ -1,8 +1,8 @@
 # Databricks MCP server
 
-Server `lakeward-databricks` · 6 tools · [back to overview](https://github.com/njagan04/lakeward#readme)
+Server `lakeward-databricks` · 7 tools · [back to overview](https://github.com/njagan04/lakeward#readme)
 
-An MCP server that reads the jobs and runs of every Databricks workspace you have a login for. **It is being built and is not released yet.**
+An MCP server that reads the jobs and runs of every Databricks workspace you have a login for, and finds the error behind a failed run. **It is being built and is not released yet.**
 
 ## Contents
 
@@ -36,7 +36,7 @@ Claude Code:
 claude mcp add databricks -- uvx lakeward-databricks
 ```
 
-Then ask, for example, "List my Databricks workspaces". The tools only read. From a local clone, use `"command": "uv", "args": ["run", "--directory", "/path/to/lakeward", "--package", "lakeward-databricks", "lakeward-databricks"]`.
+Then ask, for example, "List my Databricks workspaces" or "Why did the job `daily_sales_load` fail?". The tools only read. From a local clone, use `"command": "uv", "args": ["run", "--directory", "/path/to/lakeward", "--package", "lakeward-databricks", "lakeward-databricks"]`.
 
 ## Configuration
 
@@ -71,7 +71,7 @@ Allow `run_read_tool` and ask every time for `run_write_tool`. The approval then
 
 ## Tool reference
 
-6 tools. **Read-only** tools cannot change anything. **Mutating** tools require a `reason`, and clients that follow the MCP annotations ask you before running them. Job and run ids are text, because some clients can't hold numbers that long exactly.
+7 tools. **Read-only** tools cannot change anything. **Mutating** tools require a `reason`, and clients that follow the MCP annotations ask you before running them. Job and run ids are text, because some clients can't hold numbers that long exactly.
 
 ### Workspaces (2 tools)
 
@@ -87,14 +87,15 @@ Allow `run_read_tool` and ask every time for `run_write_tool`. The approval then
 | `list_jobs` | read-only | The workspace's jobs with id, name, creator, cron schedule and whether it is paused. Can look up one exact name. |
 | `get_job_definition` | read-only | A job's full definition, who it runs as and whether it is managed by a bundle. |
 
-### Runs (2 tools)
+### Runs (3 tools)
 
 | Tool | Type | What it's for |
 |---|---|---|
 | `list_job_runs` | read-only | Recent runs of one job or the whole workspace, newest first, optionally with one result ("failed in the last 24 hours"). |
 | `get_run` | read-only | One run's result, parameters and times, and the last attempt of each task. |
+| `get_run_error` | read-only | Error, trace and logs of every task that failed by itself, followed into loops and jobs started by jobs. Takes a `run_id`, or a `job_id` for its last failed run. Usually the diagnosis starting point. |
 
-`list_jobs` and `list_job_runs` return 100 rows unless you set `limit` (up to 1,000), and say when there are more.
+`list_jobs` and `list_job_runs` return 100 rows unless you set `limit` (up to 1,000), and say when there are more. Traces and logs are cut to their last 4,000 characters. At most 10 failed tasks are shown per run.
 
 ## Module layout
 
@@ -105,7 +106,7 @@ schemas.py          MCP tool schemas
 tools/
   workspaces.py     your Databricks logins, and the connection to the workspace of a call
   jobs.py           reading jobs
-  runs.py           reading runs
+  runs.py           runs, and finding the real error behind a failed run
 ```
 
 What every platform shares (options, read-only filter, HTTP mode, tool search, audit log, saved states) is in [`lakeward-core`](https://github.com/njagan04/lakeward/tree/main/packages/core).

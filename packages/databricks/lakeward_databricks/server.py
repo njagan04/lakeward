@@ -31,7 +31,7 @@ app = PlatformServer(
     instructions=Path(__file__).with_name("instructions.md").read_text(encoding="utf-8"),
     code="lakeward_databricks.tools.runs",
     invoke=_invoke,
-    search_examples="'list the failed runs'",
+    search_examples="'why did a job fail'",
     synonyms={"pipeline": "job", "workflow": "job"},
 )
 

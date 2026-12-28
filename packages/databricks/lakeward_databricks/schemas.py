@@ -75,4 +75,9 @@ TOOLS = [
         _RUN,
         ("run_id",),
     ),
+    _tool(
+        "get_run_error",
+        "Why a run failed: the error, trace and logs of every task that failed by itself, followed into jobs started by jobs and into loops. Usually the start of a diagnosis. Give a run_id, or a job_id for its last failed run (cancelled and skipped ones not counted).",
+        {**_RUN, "job_id": {**_ID, "description": "Instead of run_id."}},
+    ),
 ]

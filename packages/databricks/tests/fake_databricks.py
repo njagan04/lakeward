@@ -288,6 +288,14 @@ class FakeDatabricks:
         run, following = self._elements(run, lists, page_token)
         return {**run, **following}
 
+    def _get_runs_get_output(self, run_id):
+        run = self._run(run_id)
+        if int(run_id) not in self.outputs:
+            text = "Retrieving the output of runs with multiple tasks is not supported. Please retrieve the output of "
+            raise _invalid(text + "each individual task run instead.")
+        metadata = {k: v for k, v in run.items() if k not in ("tasks", "iterations")}
+        return {"metadata": metadata, **self.outputs[int(run_id)]}
+
 
 class DatabricksTest(unittest.IsolatedAsyncioTestCase):
     """A workspace, `self.fake`, that the one profile of a temporary config file logs in to."""
