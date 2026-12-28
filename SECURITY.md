@@ -11,9 +11,9 @@ Lakeward servers act on real data platforms with the user's own credentials, so 
 | Threat | Defence |
 |---|---|
 | Prompt injection: text planted in run errors, outputs or definitions that tries to make the AI act | Server instructions treat all tool output as data; every write needs an explicit `reason` and shows up in the client for approval; the server is read-only by default, and write tools don't exist until it is started with `--allow-writes` |
-| A bad or unwanted change | Snapshot before every change to a definition, including edits made outside the server; back, forward and rollback to any checkpoint; deletes ask for confirmation |
-| Secrets leaking | The audit log records definitions only as fingerprints, write results only as plain outcome fields and errors only as type and code, and redacts what's left; masked secrets returned by the platform are never written back over real ones |
-| Credentials passed in tool arguments | Credentials come only from the ambient login; caller arguments can't override them |
+| A bad or unwanted change | Snapshot before every change to a definition, including edits made outside the server; back, forward and rollback to any checkpoint; deletes ask for confirmation. A deleted Databricks job can only be created again as a new one, without its runs and permissions |
+| Secrets leaking | The audit log records definitions only as fingerprints, write results only as plain outcome fields and errors only as type and code, and redacts what's left; in Azure Data Factory, masked secrets returned by the platform are never written back over real ones |
+| Credentials passed in tool arguments | Credentials come only from the ambient login; caller arguments can't override them. A Databricks workspace is accepted only if you have a login for it, so credentials never go to an address from an argument |
 | Paths and names from tool arguments | Names are checked against the platform's rules; snapshot files can't be written outside the state folder |
 | Someone reaching a self-hosted server (HTTP mode) | See [HTTP mode](#http-mode) |
 | A tampered snapshot | Snapshots are content-addressed and rehashed before restore; a mismatch stops the restore |
@@ -21,7 +21,7 @@ Lakeward servers act on real data platforms with the user's own credentials, so 
 
 ### HTTP mode
 
-A self-hosted server is one identity serving many callers. **Anyone with the token can do everything the server can do**, so the token is worth as much as the Azure login behind it.
+A self-hosted server is one identity serving many callers. **Anyone with the token can do everything the server can do**, so the token is worth as much as the platform login behind it.
 
 | Threat | Defence |
 |---|---|
@@ -35,11 +35,11 @@ A self-hosted server is one identity serving many callers. **Anyone with the tok
 
 What is left to you:
 
-- **Callers are told apart only by address.** Give each team its own server, token and Azure identity if they need different rights.
+- **Callers are told apart only by address.** Give each team its own server, token and platform identity if they need different rights.
 - **Approval happens in the caller's client.** The server can't see whether a human agreed. Keep a shared server read-only unless every caller's client asks before a write.
 - **The proxy is the outer wall.** It must end TLS, time out slow connections (the server itself keeps half-open ones), and be the only way in: block direct access to the server's port.
 - **`FORWARDED_ALLOW_IPS`** names the proxy whose `X-Forwarded-For` is believed (default `127.0.0.1`). Set it to your proxy's address, never `*`, or callers can fake their address in the audit log.
-- **To replace the token**, delete `http-token` (or change `ADF_MCP_HTTP_TOKEN`) and restart.
+- **To replace the token**, delete `http-token` (or change `<PLATFORM>_MCP_HTTP_TOKEN`, e.g. `ADF_MCP_HTTP_TOKEN`) and restart.
 
 **What it does not defend against:** a compromised machine or MCP client, an identity with more permissions than it needs, and a human who approves a harmful action.
 

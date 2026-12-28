@@ -1,13 +1,14 @@
 # Databricks MCP server
 
-Server `lakeward-databricks` · 7 tools · [back to overview](https://github.com/njagan04/lakeward#readme)
+Server `lakeward-databricks` · 14 tools · [back to overview](https://github.com/njagan04/lakeward#readme)
 
-An MCP server that reads the jobs and runs of every Databricks workspace you have a login for, and finds the error behind a failed run. **It is being built and is not released yet.**
+An MCP server that reads, changes and undoes changes to the jobs of every Databricks workspace you have a login for, and finds the error behind a failed run. **It is being built and is not released yet.**
 
 ## Contents
 
 - [Quick start](#quick-start)
 - [Configuration](#configuration)
+- [Safety](#safety)
 - [Tool reference](#tool-reference)
 - [Module layout](#module-layout)
 
@@ -36,7 +37,7 @@ Claude Code:
 claude mcp add databricks -- uvx lakeward-databricks
 ```
 
-Then ask, for example, "List my Databricks workspaces" or "Why did the job `daily_sales_load` fail?". The tools only read. From a local clone, use `"command": "uv", "args": ["run", "--directory", "/path/to/lakeward", "--package", "lakeward-databricks", "lakeward-databricks"]`.
+Then ask, for example, "List my Databricks workspaces" or "Why did the job `daily_sales_load` fail?". The server starts read-only (8 tools that only read). Add `--allow-writes` to the args to also expose the 6 tools that change the workspace. From a local clone, use `"command": "uv", "args": ["run", "--directory", "/path/to/lakeward", "--package", "lakeward-databricks", "lakeward-databricks"]`.
 
 ## Configuration
 
@@ -69,9 +70,34 @@ Some clients load every tool into the model's context. Many search tools themsel
 
 Allow `run_read_tool` and ask every time for `run_write_tool`. The approval then shows the real tool as an argument, so a rule can't allow just one write tool.
 
+## Safety
+
+| Control | What it does |
+|---|---|
+| Read-only by default | Write tools are hidden and rejected until the server is started with `--allow-writes`. `--read-only` forces read-only in any case. |
+| Approval | Mutating tools carry MCP annotations (`readOnlyHint`, `destructiveHint`) and require a `reason`, which clients can show when asking you to approve. |
+| Your identity only | Credentials come only from your Databricks login, never from tool arguments. The assistant can reach exactly what that login can, and every answer names the workspace it came from. |
+| Saved states | Before a job is changed or deleted, its current definition is saved in `DATABRICKS_MCP_HOME`, including edits made outside Lakeward. `back_definition`, `forward_definition` and `rollback_definition` move through that history. |
+| Checked updates | After an update the job is read back. The answer lists fields Databricks did not store (`not_stored`), settings and tasks that are gone (`removed_settings`), a changed run identity (`runs_as_changed`) and somebody else's edit that the update replaced (`outside_edit_replaced`). |
+| Deletes ask first | `delete_job`, and an undo that would delete a job, do nothing until they are called again with `confirm_delete=true`. The assistant is told to do that only after you agree. |
+| Jobs deployed from source | A job managed by a bundle or by the system can't be edited, deleted or rolled back here, because the next deployment would overwrite the change. The answer names its source file if Databricks gives one. |
+| Audit log | One JSON line per tool call: tool, target, reason, outcome and timing. Definitions are recorded only as a fingerprint and errors only as type and code. Anything else that looks like a secret, such as a run parameter named `password`, is redacted. |
+
+What to know before you rely on undo:
+
+- **A deleted job comes back as a new job.** It has a new `job_id`, and its runs and permissions are gone. Its saved states move along, and its schedule is active again if it was before. It runs as whoever restored it unless the definition has a `run_as`; the answer says so (`runs_as`, `runs_as_changed`).
+- **Undo restores the job's definition**, not the data a run wrote.
+- **Definitions, errors and logs are shown to the model as they are**, and saved states hold definitions in plain text. Keep secrets in a Databricks secret scope, not in a job's settings.
+
+Recommended client settings: always allow the read-only tools (`list_*`, `get_*`, `whoami`) and ask every time for the others.
+
+Expired logins, missing permissions and platform outages are reported, never "fixed" by the assistant.
+
+The workflow instructions in [`instructions.md`](https://github.com/njagan04/lakeward/blob/main/packages/databricks/lakeward_databricks/instructions.md) are sent to the client on connect. For the threat model, see [SECURITY.md](https://github.com/njagan04/lakeward/blob/main/SECURITY.md).
+
 ## Tool reference
 
-7 tools. **Read-only** tools cannot change anything. **Mutating** tools require a `reason`, and clients that follow the MCP annotations ask you before running them. Job and run ids are text, because some clients can't hold numbers that long exactly.
+14 tools. **Read-only** tools cannot change anything. **Mutating** tools require a `reason`, and clients that follow the MCP annotations ask you before running them. Job and run ids are text, because some clients can't hold numbers that long exactly.
 
 ### Workspaces (2 tools)
 
@@ -80,12 +106,15 @@ Allow `run_read_tool` and ask every time for `run_write_tool`. The approval then
 | `list_workspaces` | read-only | Every workspace you have a login for, with its host and which one is the default. Start here when no workspace is named. |
 | `whoami` | read-only | The user or service principal the calls run as. |
 
-### Jobs (2 tools)
+### Jobs (5 tools)
 
 | Tool | Type | What it's for |
 |---|---|---|
 | `list_jobs` | read-only | The workspace's jobs with id, name, creator, cron schedule and whether it is paused. Can look up one exact name. |
-| `get_job_definition` | read-only | A job's full definition, who it runs as and whether it is managed by a bundle. |
+| `get_job_definition` | read-only | A job's full definition, who it runs as and whether it is managed by a bundle. The editable input to `update_job_definition`. |
+| `create_job` | mutating | Create a job; fails if one with its name exists. A schedule in it is active at once unless it is paused. |
+| `update_job_definition` | mutating | Replace a job's whole definition to apply a fix. The current one is saved first. |
+| `delete_job` | mutating | Delete a job, after a confirmation. |
 
 ### Runs (3 tools)
 
@@ -97,6 +126,17 @@ Allow `run_read_tool` and ask every time for `run_write_tool`. The approval then
 
 `list_jobs` and `list_job_runs` return 100 rows unless you set `limit` (up to 1,000), and say when there are more. Traces and logs are cut to their last 4,000 characters. At most 10 failed tasks are shown per run.
 
+### History (4 tools)
+
+Undo and redo for jobs. Each takes `resource_type` (always `job` for now) and the job's `id`.
+
+| Tool | Type | What it's for |
+|---|---|---|
+| `list_snapshots` | read-only | The saved states of a job, oldest first, with their name, time and reason. |
+| `back_definition` | mutating | Undo: step one saved state back. |
+| `forward_definition` | mutating | Redo: step one saved state forward after `back_definition`. |
+| `rollback_definition` | mutating | Jump to a saved state by name. |
+
 ## Module layout
 
 ```text
@@ -105,8 +145,9 @@ instructions.md     workflow instructions sent on connect
 schemas.py          MCP tool schemas
 tools/
   workspaces.py     your Databricks logins, and the connection to the workspace of a call
-  jobs.py           reading jobs
+  jobs.py           reading and changing jobs
   runs.py           runs, and finding the real error behind a failed run
+  history.py        undo, redo, rollback and saved states
 ```
 
 What every platform shares (options, read-only filter, HTTP mode, tool search, audit log, saved states) is in [`lakeward-core`](https://github.com/njagan04/lakeward/tree/main/packages/core).

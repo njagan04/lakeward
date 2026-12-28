@@ -261,6 +261,21 @@ class FakeDatabricks:
         rows = [{**j, "settings": {k: v for k, v in j["settings"].items() if k not in left_out}} for j in found]
         return self._rows("jobs", rows, limit, 100, page_token)
 
+    def _post_create(self, **settings):
+        if not settings.get("tasks"):
+            raise _invalid("One of job_type or tasks must be specified.")
+        return {"job_id": int(self.add_job(settings))}
+
+    def _post_reset(self, job_id, new_settings):
+        self._job(job_id)
+        self.set_job(job_id, new_settings)
+        return {}
+
+    def _post_delete(self, job_id):
+        self._job(job_id)
+        del self.jobs[job_id]
+        return {}
+
     def _get_runs_list(
         self, limit=20, job_id=None, active_only=None, completed_only=None, start_time_from=0, page_token=None
     ):

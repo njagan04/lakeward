@@ -156,6 +156,30 @@ class WorkspacesTest(DatabricksTest):
             await self.host(workspace=name)
             self.assertEqual({sent for *_, sent in self.fake.requests}, {token})
 
+    async def test_the_history_belongs_to_the_workspace_and_not_to_the_login(self):
+        self.profiles(me=self.dev, admin=self.dev)
+        definition = {"name": "nightly", "tasks": [{"task_key": "load"}]}
+        created = await self.call("create_job", workspace="me", definition=definition, reason="why")
+        job = {"resource_type": "job", "id": created["job_id"]}
+        self.assertEqual(len((await self.call("list_snapshots", workspace="admin", **job))["states"]), 2)
+
+    async def test_workspaces_that_share_a_host_are_kept_apart(self):
+        """A URL with another workspace's id must not reach this one, and job ids can be the same in both."""
+        self.fake.workspace_id = None
+        self.profiles(one={**self.dev, "workspace_id": "111"}, two={**self.dev, "host": f"{self.fake.url}/?o=222"})
+        for shared in ("111", "222"):
+            self.fake.workspace_ids.clear()
+            answer = await self.call("whoami", workspace=f"{self.fake.url}/?o={shared}")
+            self.assertEqual((answer["workspace_id"], self.fake.workspace_ids), (shared, {shared}))
+        self.fake.requests.clear()
+        self.assertTrue((await self.ask("whoami", workspace=f"{self.fake.url}/?o=333"))[0])
+        self.assertEqual(self.fake.requests, [])
+
+        definition = {"name": "nightly", "tasks": [{"task_key": "load"}]}
+        created = await self.call("create_job", workspace="one", definition=definition, reason="why")
+        job = {"resource_type": "job", "id": created["job_id"]}
+        self.assertEqual((await self.call("list_snapshots", workspace="two", **job))["states"], [])
+
     async def test_the_id_in_a_url_must_be_the_one_of_the_only_login(self):
         self.profiles(dev=self.dev)
         self.assertTrue((await self.ask("whoami", workspace=f"{self.fake.url}/?o=333"))[0])

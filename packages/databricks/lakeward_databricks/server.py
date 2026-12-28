@@ -9,9 +9,9 @@ from lakeward_databricks import schemas
 
 def _invoke(name: str, arguments: dict) -> tuple[dict, None]:
     # Here, not at the top of the file: it loads the Databricks SDK (see PlatformServer.list_tools).
-    from lakeward_databricks.tools import jobs, runs, workspaces
+    from lakeward_databricks.tools import history, jobs, runs, workspaces
 
-    fn = next(getattr(m, name) for m in (workspaces, jobs, runs) if hasattr(m, name))
+    fn = next(getattr(m, name) for m in (workspaces, jobs, runs, history) if hasattr(m, name))
     try:
         if name == "list_workspaces":
             return fn(), None
@@ -29,9 +29,9 @@ app = PlatformServer(
     target="workspace",
     tools=schemas.TOOLS,
     instructions=Path(__file__).with_name("instructions.md").read_text(encoding="utf-8"),
-    code="lakeward_databricks.tools.runs",
+    code="lakeward_databricks.tools.history",
     invoke=_invoke,
-    search_examples="'why did a job fail'",
+    search_examples="'why did a job fail' or 'undo a job change'",
     synonyms={"pipeline": "job", "workflow": "job"},
 )
 

@@ -7,7 +7,16 @@ _WORKSPACE = {"workspace": {"type": "string", "description": "From list_workspac
 _ID = {"type": "string", "pattern": "^[0-9]+$"}
 _JOB = {"job_id": {**_ID, "description": "From list_jobs."}}
 _RUN = {"run_id": {**_ID, "description": "From list_job_runs."}}
+_RESOURCE = {"resource_type": {"type": "string", "enum": ["job"]}, "id": {**_ID, "description": "The job_id."}}
 _REASON = {"reason": {"type": "string", "description": "Why, shown in the approval dialog."}}
+_STATE_NAME = {"state_name": {"type": "string", "description": "Optional name for the saved state."}}
+_CONFIRM = {
+    "confirm_delete": {
+        "type": "boolean",
+        "description": "Only true after the human has explicitly agreed to delete the live job, in response to a "
+        "prior requires_confirmation result.",
+    }
+}
 _LIMIT = {
     "limit": {
         "type": "integer",
@@ -17,6 +26,11 @@ _LIMIT = {
         "description": "`more` in the answer says when there are more.",
     }
 }
+_MAY_DELETE = (
+    "If the job did not exist in that state, returns requires_confirmation (it would delete it): ask the human, "
+    "then call again with confirm_delete=true."
+)
+_RECREATES = "A deleted job is created again under a new job_id."
 
 
 def _tool(name: str, description: str, properties: dict, required: tuple[str, ...] = (), **hints) -> Tool:
@@ -48,7 +62,7 @@ TOOLS = [
     ),
     _tool(
         "get_job_definition",
-        "A job's full `definition` (tasks, clusters, parameters, schedule), who it runs as, and whether a bundle manages it.",
+        "A job's full `definition` (tasks, clusters, parameters, schedule), who it runs as, and whether a bundle manages it. Edit the definition for update_job_definition.",
         _JOB,
         ("job_id",),
     ),
@@ -79,5 +93,68 @@ TOOLS = [
         "get_run_error",
         "Why a run failed: the error, trace and logs of every task that failed by itself, followed into jobs started by jobs and into loops. Usually the start of a diagnosis. Give a run_id, or a job_id for its last failed run (cancelled and skipped ones not counted).",
         {**_RUN, "job_id": {**_ID, "description": "Instead of run_id."}},
+    ),
+    _tool(
+        "create_job",
+        "Create a job; fails if one with its name exists (use update_job_definition). `definition` is the shape get_job_definition returns. Undo with back_definition. A schedule in it is active at once unless its pause_status is PAUSED.",
+        {
+            "definition": {
+                "type": "object",
+                "description": "Job settings JSON, with a name and tasks. `deployment` (from a bundle's job) is left out.",
+            },
+            **_STATE_NAME,
+        },
+        ("definition",),
+        destructiveHint=False,
+    ),
+    _tool(
+        "update_job_definition",
+        "Replace a job's whole definition with `definition` (the one get_job_definition returns, with your edits; there is no partial patch). Saves the current state first; undo with back_definition. The answer lists what was removed and what Databricks did not store.",
+        {
+            **_JOB,
+            "definition": {"type": "object", "description": "The whole edited definition."},
+            "change_summary": {"type": "string", "description": "One line: what changed."},
+            **_STATE_NAME,
+        },
+        ("job_id", "definition", "change_summary"),
+        idempotentHint=False,
+    ),
+    _tool(
+        "delete_job",
+        "Delete a job, after a requires_confirmation answer and the human's explicit yes. back_definition creates it again, but with a new id and without its runs and permissions.",
+        {**_JOB, **_CONFIRM},
+        ("job_id",),
+        idempotentHint=False,
+    ),
+    _tool(
+        "list_snapshots",
+        "Saved states (versions, checkpoints) of a job: state_name, timestamp, reason, change_summary, oldest first. Use before rollback_definition.",
+        _RESOURCE,
+        ("resource_type", "id"),
+    ),
+    _tool(
+        "back_definition",
+        f"Undo the last change: move a job one saved state back (history is kept). forward_definition redoes. {_RECREATES} {_MAY_DELETE}",
+        {**_RESOURCE, **_CONFIRM},
+        ("resource_type", "id"),
+        idempotentHint=False,
+    ),
+    _tool(
+        "forward_definition",
+        f"Redo: move a job one saved state forward after back_definition. {_RECREATES} {_MAY_DELETE}",
+        {**_RESOURCE, **_CONFIRM},
+        ("resource_type", "id"),
+        idempotentHint=False,
+    ),
+    _tool(
+        "rollback_definition",
+        f"Restore a job to a named state from list_snapshots. For one step use back_definition or forward_definition. {_RECREATES} {_MAY_DELETE}",
+        {
+            **_RESOURCE,
+            "state_name": {"type": "string", "description": "State to move to, from list_snapshots."},
+            **_CONFIRM,
+        },
+        ("resource_type", "id", "state_name"),
+        idempotentHint=True,
     ),
 ]
