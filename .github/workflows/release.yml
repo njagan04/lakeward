@@ -34,8 +34,9 @@ jobs:
       - run: uv run python -W ignore -m unittest discover -s tests
       - run: uv run python -W ignore -m unittest discover -s packages/core/tests
       - run: uv run python -W ignore -m unittest discover -s packages/adf/tests
+      - run: uv run python -W ignore -m unittest discover -s packages/databricks/tests
       - name: Build each package into its own folder
-        run: for p in core adf; do uv build --package "lakeward-$p" -o "dist/$p"; done
+        run: for p in core adf databricks; do uv build --package "lakeward-$p" -o "dist/$p"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: dist
@@ -51,7 +52,7 @@ jobs:
     strategy:
       max-parallel: 1  # in this order: the servers need the core
       matrix:
-        package: [core, adf]
+        package: [core, adf, databricks]
     environment: pypi-${{ matrix.package }}  # approve each package; its PyPI project trusts this name
     permissions:
       id-token: write  # OIDC token for PyPI Trusted Publishing and attestations

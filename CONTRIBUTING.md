@@ -9,6 +9,7 @@ uv sync --all-packages
 uv run python -m unittest discover -s tests
 uv run python -m unittest discover -s packages/core/tests
 uv run python -m unittest discover -s packages/adf/tests
+uv run python -m unittest discover -s packages/databricks/tests
 uv run ruff check .
 uv run ruff format --check .
 ```

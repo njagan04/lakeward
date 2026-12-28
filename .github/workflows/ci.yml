@@ -29,6 +29,7 @@ jobs:
           .venv/bin/python -W ignore -m unittest discover -s tests -v
           .venv/bin/python -W ignore -m unittest discover -s packages/core/tests -v
           .venv/bin/python -W ignore -m unittest discover -s packages/adf/tests -v
+          .venv/bin/python -W ignore -m unittest discover -s packages/databricks/tests -v
           test ! -e "$HOME/.lakeward" || { echo "tests wrote to ~/.lakeward"; exit 1; }
 
   # Its own job, not part of the matrix: the branch rules require each check by its name.
@@ -52,4 +53,5 @@ jobs:
           .venv/Scripts/python -W ignore -m unittest discover -s tests -v
           .venv/Scripts/python -W ignore -m unittest discover -s packages/core/tests -v
           .venv/Scripts/python -W ignore -m unittest discover -s packages/adf/tests -v
+          .venv/Scripts/python -W ignore -m unittest discover -s packages/databricks/tests -v
           test ! -e "$home/.lakeward" || { echo "tests wrote to ~/.lakeward"; exit 1; }
