@@ -3,7 +3,20 @@
 from mcp.types import Tool, ToolAnnotations
 
 _WORKSPACE = {"workspace": {"type": "string", "description": "From list_workspaces; the default one if left out."}}
+# Text, not numbers: ids are longer than some clients can hold exactly in a number.
+_ID = {"type": "string", "pattern": "^[0-9]+$"}
+_JOB = {"job_id": {**_ID, "description": "From list_jobs."}}
+_RUN = {"run_id": {**_ID, "description": "From list_job_runs."}}
 _REASON = {"reason": {"type": "string", "description": "Why, shown in the approval dialog."}}
+_LIMIT = {
+    "limit": {
+        "type": "integer",
+        "default": 100,
+        "minimum": 1,
+        "maximum": 1000,
+        "description": "`more` in the answer says when there are more.",
+    }
+}
 
 
 def _tool(name: str, description: str, properties: dict, required: tuple[str, ...] = (), **hints) -> Tool:
@@ -28,4 +41,38 @@ TOOLS = [
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
     ),
     _tool("whoami", "The Databricks user or service principal the calls run as.", {}),
+    _tool(
+        "list_jobs",
+        "Jobs of the workspace: job_id, name, creator, schedule and whether it is paused.",
+        {"name": {"type": "string", "description": "Only jobs with exactly this name (case-insensitive)."}, **_LIMIT},
+    ),
+    _tool(
+        "get_job_definition",
+        "A job's full `definition` (tasks, clusters, parameters, schedule), who it runs as, and whether a bundle manages it.",
+        _JOB,
+        ("job_id",),
+    ),
+    _tool(
+        "list_job_runs",
+        "Recent runs, newest first, of one job or the whole workspace, optionally with one result ('failed in the last 24 hours').",
+        {
+            "job_id": {**_ID, "description": "Only this job's runs."},
+            "hours": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "How far back to look; 24 if left out, no limit for RUNNING.",
+            },
+            "status": {
+                "type": "string",
+                "enum": ["RUNNING", "SUCCESS", "FAILED", "TIMEDOUT", "CANCELED", "SUCCESS_WITH_FAILURES"],
+            },
+            **_LIMIT,
+        },
+    ),
+    _tool(
+        "get_run",
+        "One run: result, parameters, times, and each task's result and run_id (its last attempt).",
+        _RUN,
+        ("run_id",),
+    ),
 ]

@@ -1,8 +1,8 @@
 # Databricks MCP server
 
-Server `lakeward-databricks` · 2 tools · [back to overview](https://github.com/njagan04/lakeward#readme)
+Server `lakeward-databricks` · 6 tools · [back to overview](https://github.com/njagan04/lakeward#readme)
 
-An MCP server that finds every Databricks workspace you have a login for. **It is being built and is not released yet.**
+An MCP server that reads the jobs and runs of every Databricks workspace you have a login for. **It is being built and is not released yet.**
 
 ## Contents
 
@@ -71,7 +71,7 @@ Allow `run_read_tool` and ask every time for `run_write_tool`. The approval then
 
 ## Tool reference
 
-2 tools. **Read-only** tools cannot change anything. **Mutating** tools require a `reason`, and clients that follow the MCP annotations ask you before running them.
+6 tools. **Read-only** tools cannot change anything. **Mutating** tools require a `reason`, and clients that follow the MCP annotations ask you before running them. Job and run ids are text, because some clients can't hold numbers that long exactly.
 
 ### Workspaces (2 tools)
 
@@ -79,6 +79,22 @@ Allow `run_read_tool` and ask every time for `run_write_tool`. The approval then
 |---|---|---|
 | `list_workspaces` | read-only | Every workspace you have a login for, with its host and which one is the default. Start here when no workspace is named. |
 | `whoami` | read-only | The user or service principal the calls run as. |
+
+### Jobs (2 tools)
+
+| Tool | Type | What it's for |
+|---|---|---|
+| `list_jobs` | read-only | The workspace's jobs with id, name, creator, cron schedule and whether it is paused. Can look up one exact name. |
+| `get_job_definition` | read-only | A job's full definition, who it runs as and whether it is managed by a bundle. |
+
+### Runs (2 tools)
+
+| Tool | Type | What it's for |
+|---|---|---|
+| `list_job_runs` | read-only | Recent runs of one job or the whole workspace, newest first, optionally with one result ("failed in the last 24 hours"). |
+| `get_run` | read-only | One run's result, parameters and times, and the last attempt of each task. |
+
+`list_jobs` and `list_job_runs` return 100 rows unless you set `limit` (up to 1,000), and say when there are more.
 
 ## Module layout
 
@@ -88,6 +104,8 @@ instructions.md     workflow instructions sent on connect
 schemas.py          MCP tool schemas
 tools/
   workspaces.py     your Databricks logins, and the connection to the workspace of a call
+  jobs.py           reading jobs
+  runs.py           reading runs
 ```
 
 What every platform shares (options, read-only filter, HTTP mode, tool search, audit log, saved states) is in [`lakeward-core`](https://github.com/njagan04/lakeward/tree/main/packages/core).

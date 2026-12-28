@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
+from databricks.sdk.service.jobs import JobSettings
 from mcp.shared.memory import create_connected_server_and_client_session as connect
 
 from lakeward_core import state
@@ -24,11 +25,30 @@ from lakeward_databricks.server import app
 from lakeward_databricks.tools import workspaces
 
 USER = "someone@example.com"
+_PAGE = 100  # elements of each list in one answer of jobs/get and runs/get
+# A setting the installed SDK doesn't know yet, but the workspace does.
+NEWER_SETTING = "newer_than_the_sdk"
 
 
 class Refused(Exception):
     def __init__(self, status: int, code: str, message: str):
         self.reply = status, {"error_code": code, "message": message}
+
+
+def _invalid(message: str) -> Refused:
+    return Refused(400, "INVALID_PARAMETER_VALUE", message)
+
+
+def state_of(result: str, message: str = "") -> dict:
+    """The `state` and `status` of a run or task: a result once it ended, else e.g. RUNNING."""
+    if result in ("RUNNING", "PENDING", "QUEUED"):
+        return {"state": {"life_cycle_state": result, "state_message": message}, "status": {"state": result}}
+    codes = {"SUCCESS": "SUCCESS", "FAILED": "RUN_EXECUTION_ERROR"}
+    details = {"code": codes.get(result, result), "type": "CLIENT_ERROR", "message": message}
+    return {
+        "state": {"life_cycle_state": "TERMINATED", "result_state": result, "state_message": message},
+        "status": {"state": "TERMINATED", "termination_details": details},
+    }
 
 
 class FakeDatabricks:
@@ -92,6 +112,74 @@ class FakeDatabricks:
             (path, body) for method, path, body, _ in self.requests if path.startswith("jobs/") and method == "POST"
         ]
 
+    def add_job(self, settings: dict) -> str:
+        job_id = next(self._ids)
+        self.jobs[job_id] = {"job_id": job_id, "creator_user_name": USER, "created_time": next(self._now)}
+        self.set_job(job_id, settings)
+        return str(job_id)
+
+    def set_job(self, job_id: int | str, settings: dict) -> None:
+        """Replaces every setting. As the real one: defaults are filled in, unknown fields dropped."""
+        known = JobSettings.from_dict(copy.deepcopy(settings)).as_dict()
+        if NEWER_SETTING in settings:
+            known[NEWER_SETTING] = settings[NEWER_SETTING]
+        for task in known.get("tasks", []):
+            for key, value in (("run_if", "ALL_SUCCESS"), ("timeout_seconds", 0), ("email_notifications", {})):
+                task.setdefault(key, value)
+        if "schedule" in known:
+            known["schedule"].setdefault("pause_status", "UNPAUSED")
+        defaults = {"name": "Untitled", "timeout_seconds": 0, "max_concurrent_runs": 1, "email_notifications": {}}
+        job = self.jobs[int(job_id)]
+        job["settings"] = {**defaults, **known, "format": "MULTI_TASK"}
+        job["run_as_user_name"] = known.get("run_as", {}).get("user_name", job["creator_user_name"])
+
+    def settings(self, job_id: str) -> dict:
+        return self.jobs[int(job_id)]["settings"]
+
+    def add_run(self, job_id: str | None = None, result: str = "SUCCESS", tasks: list[dict] = (), **fields) -> str:
+        """A run of `job_id`; `tasks` are from task()."""
+        run_id, start = next(self._ids), next(self._now)
+        self.runs[run_id] = {
+            "job_id": int(job_id or next(self._ids)),
+            "run_id": run_id,
+            "run_name": "nightly",
+            "start_time": start,
+            "end_time": 0 if result in ("RUNNING", "PENDING", "QUEUED") else start + 500,
+            "trigger": "PERIODIC",
+            "run_type": "JOB_RUN",
+            "run_page_url": f"{self.url}/#job/{run_id}",
+            **state_of(result),
+            "tasks": list(tasks),
+            "repair_history": [{"type": "ORIGINAL", "start_time": start}],
+            **fields,
+        }
+        return str(run_id)
+
+    def task(self, key: str, result: str = "FAILED", attempt: int = 0, message: str = "", **more) -> dict:
+        """A task's run. `output` is its answer to get-output, `child` the run its run_job_task started,
+        `iterations` the runs of its loop."""
+        run_id, start = next(self._ids), next(self._now)
+        task = {
+            "task_key": key,
+            "run_id": run_id,
+            "attempt_number": attempt,
+            "start_time": start,
+            "end_time": start + 500,
+            "run_page_url": f"{self.url}/#task/{run_id}",
+            **state_of(result, message),
+        }
+        output = more.get("output", {})
+        if "child" in more:
+            task["run_job_task"] = {"job_id": next(self._ids)}
+            output = {**output, "run_job_output": {"run_id": int(more["child"])}}
+        own_run = {**task, "tasks": [task]}
+        if "iterations" in more:
+            task["for_each_task"] = {"inputs": "[1, 2]", "task": {"task_key": f"{key}_iteration"}}
+            own_run["iterations"] = more["iterations"]
+        self.runs[run_id] = own_run
+        self.outputs[run_id] = output
+        return task
+
     # The API.
 
     def answer(self, method: str, path: str, query: dict, data: bytes, headers) -> tuple[int, dict]:
@@ -125,6 +213,80 @@ class FakeDatabricks:
             return 200, copy.deepcopy(handler(**body))
         except Refused as refused:
             return refused.reply
+
+    def _job(self, job_id) -> dict:
+        if int(job_id) in self.forbidden:
+            text = f"User {USER} does not have View or Admin or Manage Run or Owner permissions on job {job_id}"
+            raise Refused(403, "PERMISSION_DENIED", text)
+        if int(job_id) not in self.jobs:
+            raise _invalid(f"Job {job_id} does not exist.")
+        return self.jobs[int(job_id)]
+
+    def _run(self, run_id) -> dict:
+        if int(run_id) in self.forbidden:
+            raise Refused(403, "PERMISSION_DENIED", f"User {USER} does not have View permissions on run {run_id}")
+        if int(run_id) not in self.runs:
+            raise _invalid(f"Run {run_id} does not exist.")
+        return self.runs[int(run_id)]
+
+    @staticmethod
+    def _elements(whole: dict, lists: tuple[str, ...], page_token: str | None) -> tuple[dict, dict]:
+        """One page of every list in `whole`, and where the next one starts, if there is one."""
+        start = int((page_token or "elements-0").removeprefix("elements-"))
+        page = {k: v for k, v in whole.items() if k not in lists}
+        page |= {k: whole[k][start : start + _PAGE] for k in lists if whole.get(k, [])[start:]}
+        more = any(len(whole.get(k, [])) > start + _PAGE for k in lists)
+        return page, {"next_page_token": f"elements-{start + _PAGE}"} if more else {}
+
+    @staticmethod
+    def _rows(key: str, rows: list[dict], limit, most: int, page_token: str | None) -> dict:
+        limit, start = int(limit), int((page_token or "row-0").removeprefix("row-"))
+        if not 0 < limit <= most:
+            raise _invalid(f"Limit must be between 1 and {most}: {limit}")
+        more = len(rows) > start + limit
+        page = {key: rows[start : start + limit]} if rows[start:] else {}  # no empty lists
+        return {**page, "has_more": more, **({"next_page_token": f"row-{start + limit}"} if more else {})}
+
+    def _get_get(self, job_id, page_token=None):
+        job = self._job(job_id)
+        lists = ("tasks", "job_clusters", "parameters", "environments")
+        settings, following = self._elements(job["settings"], lists, page_token)
+        return {**job, "settings": settings, **following}
+
+    def _get_list(self, limit=20, name=None, page_token=None):
+        found = [j for j in reversed(self.jobs.values()) if j["job_id"] not in self.forbidden]
+        if name:
+            found = [j for j in found if j["settings"]["name"].lower() == name.lower()]
+        left_out = ("tasks", "job_clusters", "environments", "parameters")  # without expand_tasks
+        rows = [{**j, "settings": {k: v for k, v in j["settings"].items() if k not in left_out}} for j in found]
+        return self._rows("jobs", rows, limit, 100, page_token)
+
+    def _get_runs_list(
+        self, limit=20, job_id=None, active_only=None, completed_only=None, start_time_from=0, page_token=None
+    ):
+        if active_only == completed_only == "true":
+            raise _invalid("active_only and completed_only cannot both be true.")
+        rows = []
+        for run in self.runs.values():
+            ended = "result_state" in run["state"]
+            wrong_job = job_id and run.get("job_id") != int(job_id)
+            if run.get("run_type") != "JOB_RUN" or wrong_job or run["start_time"] < int(start_time_from):
+                continue
+            if (active_only == "true" and ended) or (completed_only == "true" and not ended):
+                continue
+            rows.append({k: v for k, v in run.items() if k not in ("tasks", "repair_history")})
+        rows.sort(key=lambda r: -r["start_time"])
+        return self._rows("runs", rows, limit, 24, page_token)  # "less than 25"
+
+    def _get_runs_get(self, run_id, include_history=None, page_token=None):
+        run = dict(self._run(run_id))
+        if include_history != "true":
+            run.pop("repair_history", None)
+        lists = ("tasks", "job_clusters", "job_parameters", "repair_history")
+        if "iterations" in run:  # a loop: every page has its one task
+            lists = ("iterations",)
+        run, following = self._elements(run, lists, page_token)
+        return {**run, **following}
 
 
 class DatabricksTest(unittest.IsolatedAsyncioTestCase):
