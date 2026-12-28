@@ -55,7 +55,7 @@ Read-only by default. Every write needs a stated reason and your approval in you
 | Platform | Status |
 |---|---|
 | Azure Data Factory | **Available**, 49 tools |
-| Databricks | **New**, 17 tools for jobs and their runs. Tested only against a simulated workspace so far |
+| Databricks | **New**, 17 tools for jobs and their runs. Tested on Azure Databricks |
 | Microsoft Fabric, Azure Synapse, dbt | Planned |
 
 ## See it in a conversation

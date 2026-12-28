@@ -4,7 +4,7 @@ Server `lakeward-databricks` · 17 tools · [back to overview](https://github.co
 
 Gives an MCP client operational access to the jobs of every Databricks workspace you have a login for. Point it at a failed run and the assistant finds the task that really failed, reads its error and the job's definition, proposes a fix, applies it after you approve, repairs the run, and undoes the change if the fix did not work.
 
-> **This server is new.** So far it has been tested only against a simulated workspace, not a real one. Try it on a test workspace first, and please [report what doesn't work](https://github.com/njagan04/lakeward/issues).
+> **This server is new.** Every tool has been tested on a real Azure Databricks workspace, with a user's login. AWS, Google Cloud and service principals have not been tried yet. Try it on a test workspace first, and please [report what doesn't work](https://github.com/njagan04/lakeward/issues).
 
 It works on jobs and their runs. It does not read or change notebooks, clusters, tables or Lakeflow pipelines.
 
@@ -34,6 +34,16 @@ Requires [uv](https://docs.astral.sh/uv/), the [Databricks CLI](https://docs.dat
 ```bash
 databricks auth login --host https://<your-workspace-url>
 ```
+
+If you can't install the Databricks CLI, write this to `~/.databrickscfg` instead. The first call then opens the login page in your browser:
+
+```ini
+[DEFAULT]
+host = https://<your-workspace-url>
+auth_type = external-browser
+```
+
+If the address of your workspace ends in `?o=<number>`, add that number as `workspace_id = <number>`: several workspaces can share an address.
 
 ```json
 {
@@ -112,7 +122,7 @@ The workflow instructions in [`instructions.md`](https://github.com/njagan04/lak
 
 ## Permissions
 
-Give the identity the server runs as the smallest permission that covers what you use, on the jobs it should work on. The levels below come from Databricks' documentation ([job permissions](https://docs.databricks.com/aws/en/security/auth/access-control/#job-acls)). **They have not been tested with this server on a real workspace.**
+Give the identity the server runs as the smallest permission that covers what you use, on the jobs it should work on. The levels below come from Databricks' documentation ([job permissions](https://docs.databricks.com/aws/en/security/auth/access-control/#job-acls)). **They have not been tested one by one with this server.**
 
 | Tools | Permission on the job |
 |---|---|
@@ -165,7 +175,7 @@ Give the identity the server runs as the smallest permission that covers what yo
 
 `list_jobs` and `list_job_runs` return 100 rows unless you set `limit` (up to 1,000), and say when there are more. Traces and logs are cut to their last 4,000 characters. At most 10 failed tasks are shown per run.
 
-According to [Databricks' documentation](https://docs.databricks.com/aws/en/jobs/repair-job-failures), a run can be repaired only if its job has two or more tasks and none were added or removed since. Otherwise use `run_job`. A repaired task starts from its beginning, so a task that already wrote part of its output may write it twice.
+Databricks refuses a [repair](https://docs.databricks.com/aws/en/jobs/repair-job-failures) if tasks or their dependencies changed since the run; use `run_job` then. A run that was started by a task of another job is repaired through the run of that other job. A repaired task starts from its beginning, so a task that already wrote part of its output may write it twice.
 
 ### History (4 tools)
 
