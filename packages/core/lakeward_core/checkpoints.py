@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,6 +29,26 @@ def snapshot_dir(kind: str, target_name: str, resource_name: str) -> Path:
         raise ValueError(f"Invalid resource name for a snapshot: {leaf!r}")
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+# ponytail: one lock per resource, inside this process. Two servers sharing a state folder can
+# still interleave; that needs a lock file.
+_LOCKS: dict[tuple[str, str, str], threading.Lock] = {}
+
+
+def lock(kind: str, target_name: str, resource_name: str) -> threading.Lock:
+    """Held around a change, so that changes to the same resource wait for each other. Each one
+    reads the platform, writes it and then records history: interleaved, history would name the
+    wrong version as the live one. Names that differ only in case share a lock."""
+    return _LOCKS.setdefault((kind, target_name.lower(), resource_name.lower()), threading.Lock())
+
+
+def move_history(kind: str, target_name: str, resource_name: str, new_name: str) -> None:
+    """For a resource that was created again and got another name (or id) from the platform."""
+    old = snapshot_dir(kind, target_name, resource_name)
+    new = snapshot_dir(kind, target_name, new_name)
+    new.rmdir()  # just made, and empty: a platform never gives out an id that has history
+    old.rename(new)
 
 
 def _blob_dir(kind: str, target_name: str, resource_name: str) -> Path:
@@ -111,6 +132,7 @@ def push_snapshot(
     change_summary: str | None = None,
     state_name: str | None = None,
     action: str = "exists",
+    details: dict | None = None,
 ) -> dict:
     """
     Appends one line to this resource's index — a timestamped pointer at the content's
@@ -135,6 +157,7 @@ def push_snapshot(
         "reason": reason,
         "change_summary": change_summary,
         "hash": digest,
+        **(details or {}),
     }
     with index_path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry) + "\n")
@@ -144,12 +167,13 @@ def push_snapshot(
     return entry
 
 
-def ensure_baseline(kind: str, target_name: str, resource_name: str, current_definition: dict, reason: str) -> None:
+def ensure_baseline(kind: str, target_name: str, resource_name: str, current_definition: dict, reason: str) -> bool:
     """
     If this resource has no history yet (e.g. it already existed before any create_*/
     update_*_definition call ever touched it), captures its as-found content as the first
     checkpoint ("initial") before any change is applied — otherwise that original state
     would never be nameable or reachable again once the first update overwrites it.
+    True if the resource was changed outside this server since the last saved state.
     """
     if not list_snapshots(kind, target_name, resource_name):
         push_snapshot(
@@ -161,11 +185,11 @@ def ensure_baseline(kind: str, target_name: str, resource_name: str, current_def
             change_summary="captured as first-seen state",
             state_name="initial",
         )
-    else:
-        _record_drift(kind, target_name, resource_name, current_definition)
+        return False
+    return _record_drift(kind, target_name, resource_name, current_definition)
 
 
-def _record_drift(kind: str, target_name: str, resource_name: str, live_definition: dict | None) -> None:
+def _record_drift(kind: str, target_name: str, resource_name: str, live_definition: dict | None) -> bool:
     """
     Called before every write. If the live resource no longer matches the checkpoint the
     cursor points at, someone changed (or deleted) it outside this server, e.g. in the
@@ -174,11 +198,11 @@ def _record_drift(kind: str, target_name: str, resource_name: str, live_definiti
     """
     entries = list_snapshots(kind, target_name, resource_name)
     if not entries:
-        return
+        return False
     cursor = _read_cursor(kind, target_name, resource_name, entries)
     current = next((e for e in entries if e["sequence"] == cursor), entries[-1])
     if _hash_definition(live_definition) == current["hash"]:
-        return
+        return False
     push_snapshot(
         kind,
         target_name,
@@ -189,6 +213,7 @@ def _record_drift(kind: str, target_name: str, resource_name: str, live_definiti
         state_name="outside-edit",
         action="exists" if live_definition is not None else "create",
     )
+    return True
 
 
 def list_snapshots(kind: str, target_name: str, resource_name: str) -> list[dict]:

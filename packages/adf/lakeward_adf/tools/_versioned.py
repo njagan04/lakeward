@@ -4,10 +4,9 @@ back, forward. One engine; each kind is a `Kind` naming its SDK model and tool a
 """
 
 import functools
-import threading
 
 from lakeward_adf.tools._shared import _client, _live, _reject_if_dropped_fields, _reject_if_miscased, _to_wire_dict
-from lakeward_core.checkpoints import ensure_baseline, list_snapshots, navigate, push_snapshot, snapshot_dir
+from lakeward_core.checkpoints import ensure_baseline, list_snapshots, lock, navigate, push_snapshot, snapshot_dir
 
 
 class Kind:
@@ -58,19 +57,12 @@ class Kind:
         return None
 
 
-# ponytail: one lock per resource, inside this process. Two servers sharing a state folder can
-# still interleave; that needs a lock file.
-_LOCKS: dict[tuple[str, str, str], threading.Lock] = {}
-
-
 def _one_at_a_time(change):
-    """Changes to the same resource wait for each other. Each one reads Azure, writes Azure and
-    then records history: interleaved, history would name the wrong version as the live one."""
+    """Changes to the same resource wait for each other."""
 
     @functools.wraps(change)
     def locked(kind: Kind, name: str, factory_name: str, **args) -> dict:
-        key = (kind.key, factory_name.lower(), name.lower())  # ADF names ignore case
-        with _LOCKS.setdefault(key, threading.Lock()):
+        with lock(kind.key, factory_name, name):
             return change(kind, name, factory_name, **args)
 
     return locked
