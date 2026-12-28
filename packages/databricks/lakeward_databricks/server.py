@@ -32,7 +32,7 @@ app = PlatformServer(
     code="lakeward_databricks.tools.history",
     invoke=_invoke,
     search_examples="'why did a job fail' or 'undo a job change'",
-    synonyms={"pipeline": "job", "workflow": "job", "rerun": "repair", "compute": "cluster"},
+    synonyms={"pipeline": "job", "workflow": "job", "rerun": "repair", "compute": "cluster", "stop": "terminate"},
 )
 
 

@@ -6,6 +6,9 @@ Smoke test: every tool against a real workspace, through the server.
 It creates jobs named lakeward-test-<random>-..., and deletes them at the end; it never changes
 another job. The tasks that run only compare values or point to a notebook that doesn't exist, so
 they need next to no compute. Saved states go to a temporary folder.
+
+    --cluster    also creates one small cluster, runs it for some minutes, and deletes it for good.
+                 This costs money. Only the cluster part runs then.
 """
 
 import argparse
@@ -18,6 +21,8 @@ import uuid
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--workspace", required=True)
+parser.add_argument("--cluster", action="store_true")
+parser.add_argument("--node-type", default="Standard_D4ds_v5", help="for --cluster")
 args = parser.parse_args()
 state_folder = tempfile.TemporaryDirectory()
 os.environ["DATABRICKS_MCP_HOME"] = state_folder.name  # before the server reads it
@@ -193,6 +198,97 @@ def running() -> None:
     check("the cancelled run ended", bool(finished(again).get("end")))
 
 
+def cluster() -> None:
+    workspace = workspaces.connect(args.workspace)
+    spec = {
+        "cluster_name": f"{PREFIX}-cluster",
+        "spark_version": "15.4.x-scala2.12",
+        "node_type_id": args.node_type,
+        "num_workers": 0,
+        "spark_conf": {"spark.master": "local[*]", "spark.databricks.cluster.profile": "singleNode"},
+        "custom_tags": {"ResourceClass": "SingleNode"},
+        "autotermination_minutes": 10,
+        "data_security_mode": "SINGLE_USER",
+    }
+    mine = workspace.post("2.1/clusters/create", spec)["cluster_id"]
+    try:
+        cluster_steps(mine)
+    finally:  # delete only stops a cluster; this removes it
+        workspace.post("2.1/clusters/permanent-delete", {"cluster_id": mine})
+        time.sleep(5)
+        left = workspace.find("2.1/clusters/get", cluster_id=mine)
+        listed = [c["cluster_id"] for c in call("list_clusters", limit=1000)["clusters"]]
+        print("     after the permanent delete:", left and left.get("state"), left and left.get("state_message"))
+        check("the test cluster is deleted", mine not in listed, listed)
+
+
+def cluster_steps(mine: str) -> None:
+    def shown() -> dict:
+        return call("get_cluster_definition", cluster_id=mine)
+
+    def wait_for(state: str) -> None:
+        begin = time.time()
+        while (now := shown()).get("state") != state and time.time() - begin < 720:
+            time.sleep(10)
+        check(f"it is {state} after {time.time() - begin:.0f} s", now.get("state") == state, now)
+
+    def update(idle: int, **more) -> dict:
+        definition = {**shown()["definition"], "autotermination_minutes": idle}
+        return call(
+            "update_cluster_definition",
+            cluster_id=mine,
+            definition=definition,
+            change_summary=f"{idle} min",
+            **WHY,
+            **more,
+        )
+
+    def step(tool: str, **more) -> dict:
+        return call(tool, resource_type="cluster", id=mine, **WHY, **more)
+
+    def idle_minutes() -> int:
+        return shown()["definition"]["autotermination_minutes"]
+
+    first = shown()
+    print("     definition:", json.dumps(first.get("definition")))
+    check("list_clusters", mine in [c["cluster_id"] for c in call("list_clusters", limit=1000)["clusters"]])
+    busy = update(20, confirm_restart=True)
+    check("not changed while it starts", busy.get("error") == "wrong_state", busy)
+    check("terminate_cluster", call("terminate_cluster", cluster_id=mine, **WHY).get("requested") == "terminate")
+    wait_for("TERMINATED")
+
+    changed = update(20)
+    check("update_cluster_definition", changed.get("updated") is True and changed.get("restarted") is False, changed)
+    check("nothing lost", not {"not_stored", "removed_settings", "outside_edit_replaced"} & set(changed), changed)
+    for tool, want in (("back_definition", 10), ("forward_definition", 20), ("back_definition", 10)):
+        moved = step(tool)
+        check(f"{tool} to {want}", idle_minutes() == want, moved)
+    now = {k: v for k, v in shown()["definition"].items() if v is not False}  # Databricks adds defaults that are off
+    check("the definition is as it was", now == first["definition"], now)
+    names = [s["state_name"] for s in call("list_snapshots", resource_type="cluster", id=mine)["states"]]
+    check("no false outside edit", names == ["initial", "20-min"], names)
+    check("it stayed stopped", shown()["state"] == "TERMINATED")
+
+    started = call("start_cluster", cluster_id=mine, **WHY)
+    check("start_cluster", started.get("stops_after_idle_minutes") == 10, started)
+    wait_for("RUNNING")
+    again = call("start_cluster", cluster_id=mine, **WHY)
+    check("a second start is an error", again.get("error") == "wrong_state", again)
+    for asked in (update(20), step("forward_definition")):
+        check("a restart needs a yes", asked.get("would") == "restart", asked)
+    check("still running, unchanged", shown()["state"] == "RUNNING" and idle_minutes() == 10)
+    moved = step("rollback_definition", state_name="20-min", confirm_restart=True)
+    print("     state right after the edit:", shown()["state"])
+    check("rollback_definition restarts it", moved.get("restarted") is True and idle_minutes() == 20, moved)
+    wait_for("RUNNING")
+    restarted = call("restart_cluster", cluster_id=mine, **WHY)
+    check("restart_cluster", restarted.get("requested") == "restart", restarted)
+    events = call("get_cluster_events", cluster_id=mine)["events"]
+    print("     events:", [e["type"] for e in events])
+    check("get_cluster_events", {"CREATING", "EDITED", "RUNNING"} <= {e["type"] for e in events}, events)
+    check("terminate_cluster", call("terminate_cluster", cluster_id=mine, **WHY).get("requested") == "terminate")
+
+
 def clean_up() -> None:
     workspace = workspaces.connect(args.workspace)
     for job in workspace.get_all("2.2/jobs/list", ("jobs",), limit=100).get("jobs", []):
@@ -205,7 +301,7 @@ def clean_up() -> None:
 
 
 try:
-    for part in (reading, changing, running):
+    for part in (cluster,) if args.cluster else (reading, changing, running):
         try:
             part()
         except Exception as exc:  # the other parts still tell something

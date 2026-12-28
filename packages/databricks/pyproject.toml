@@ -1,7 +1,7 @@
 [project]
 name = "lakeward-databricks"
 version = "0.2.0"
-description = "MCP server for Databricks jobs: diagnose failed runs, fix and roll back jobs, with a reason, approval, snapshot and audit on every change."
+description = "MCP server for Databricks jobs and clusters: diagnose failed runs, fix and roll back changes, with a reason, approval, snapshot and audit on every change."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

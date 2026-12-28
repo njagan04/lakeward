@@ -260,6 +260,27 @@ class FakeDatabricks:
         rows = sorted(self.events[cluster_id], key=lambda e: e["timestamp"], reverse=order == "DESC")
         return {"next_page_token": "", **self._rows("events", rows, page_size, 500, page_token)}
 
+    def _post_clusters_edit(self, cluster_id, **spec):
+        cluster = self._cluster(cluster_id)
+        if cluster["state"] not in ("RUNNING", "TERMINATED"):
+            raise Refused(400, "INVALID_STATE", f"Cluster {cluster_id} is in unexpected state {cluster['state']}.")
+        self._set_cluster(cluster_id, {"apply_policy_default_values": False, **spec})  # a real workspace adds it
+        if cluster["state"] == "RUNNING":
+            self.clusters[cluster_id]["state"] = "RESTARTING"
+        return {}
+
+    def _post_clusters_start(self, cluster_id):
+        self._cluster(cluster_id)["state"] = "PENDING"
+        return {}
+
+    def _post_clusters_restart(self, cluster_id):
+        self._cluster(cluster_id)["state"] = "RESTARTING"
+        return {}
+
+    def _post_clusters_delete(self, cluster_id):
+        self._cluster(cluster_id)["state"] = "TERMINATING"
+        return {}
+
     def _job(self, job_id) -> dict:
         if int(job_id) in self.forbidden:
             text = f"User {USER} does not have View or Admin or Manage Run or Owner permissions on job {job_id}"

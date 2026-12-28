@@ -1,4 +1,4 @@
-This server exposes tools to diagnose, fix and undo changes to Databricks jobs. Follow this
+This server exposes tools to diagnose, fix and undo changes to Databricks jobs and clusters. Follow this
 workflow for every failure investigation: don't skip straight to a fix, and don't call tools
 you don't need.
 
@@ -51,7 +51,7 @@ and repaired.
 specific diagnosis, not a generic phrase. Never call a tool that changes something just to see what
 happens. For update_job_definition send the whole `definition` from get_job_definition with your
 edits, because it replaces everything. Then check its answer, and tell the human about any of these:
-- `not_stored`: fields Databricks did not keep, misspelled or not supported. That part of the fix
+- `not_stored`: fields Databricks did not keep as sent: misspelled, not supported, or fixed by a policy. That part of the fix
   did not happen.
 - `removed_settings`: settings and tasks the job had before and no longer has. If you didn't mean
   to remove them, undo.
@@ -59,10 +59,13 @@ edits, because it replaces everything. Then check its answer, and tell the human
   version, saved as the newest `outside-edit`. Read the job again before each update to avoid this.
 - `runs_as_changed`: the job now runs as another identity, which may lack access to its data.
 delete_job, and an undo that would delete the job, first answer requires_confirmation. Ask the
-human, and pass confirm_delete=true only after they explicitly agree.
+human, and pass confirm_delete=true only after they explicitly agree. Changing or undoing the
+definition of a running cluster does the same with confirm_restart, because it restarts it.
 
-If a CLUSTER stopped or won't start, read get_cluster_events. The cluster a job makes for itself is
-in the job's definition (job_clusters or new_cluster).
+CLUSTERS are shared: stopping, restarting or changing a running one stops the work of everybody on
+it, and a started one costs money until it stops. Say so in your proposal. If a cluster stopped or
+won't start, read get_cluster_events. The cluster a job makes for itself is changed in the job's
+definition (job_clusters or new_cluster), not here.
 
 6. VERIFY with a real run, not by reading back the definition you just wrote. To retry a failed
 run use repair_run: it uses the job as it is defined now, keeps the run's parameters, runs the

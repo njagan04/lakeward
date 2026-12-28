@@ -1,37 +1,43 @@
-"""Undo, redo, rollback and saved states. The first argument after the workspace is the kind of
-resource, as in the other Lakeward servers; jobs are the only one so far."""
+"""Undo, redo, rollback and saved states, of jobs and clusters. The first argument after the
+workspace is the kind of resource, as in the other Lakeward servers."""
 
 from databricks.sdk.errors import DatabricksError
 
 from lakeward_core import checkpoints
-from lakeward_databricks.tools import jobs
+from lakeward_databricks.tools import clusters, jobs
 from lakeward_databricks.tools.workspaces import Workspace
 
 
 def list_snapshots(workspace: Workspace, resource_type: str, id: str) -> dict:
-    return {"job_id": id, "states": checkpoints.list_snapshots(jobs.KIND, jobs.history_host(workspace), id)}
+    return {
+        f"{resource_type}_id": id,
+        "states": checkpoints.list_snapshots(resource_type, jobs.history_host(workspace), id),
+    }
 
 
 def rollback_definition(workspace: Workspace, resource_type: str, id: str, **args) -> dict:
-    return _move(workspace, id, **args)
+    return _MOVES[resource_type](workspace, id, **args)
 
 
 def back_definition(workspace: Workspace, resource_type: str, id: str, **args) -> dict:
-    return _move(workspace, id, direction="back", **args)
+    return _MOVES[resource_type](workspace, id, direction="back", **args)
 
 
 def forward_definition(workspace: Workspace, resource_type: str, id: str, **args) -> dict:
-    return _move(workspace, id, direction="forward", **args)
+    return _MOVES[resource_type](workspace, id, direction="forward", **args)
 
 
-def _move(
+def _move_job(
     workspace: Workspace,
     job_id: str,
     reason: str,
     confirm_delete: bool = False,
     state_name: str | None = None,
     direction: str | None = None,
+    **_,
 ) -> dict:
+    if not job_id.isdigit():
+        return jobs.not_found(job_id)
     target = (jobs.KIND, jobs.history_host(workspace), job_id)
     new_id = None
 
@@ -92,3 +98,6 @@ def _move(
     runs_as = (jobs.live(workspace, new_id) or {}).get("run_as_user_name")
     changed = {"runs_as_changed": {"from": ran_as, "to": runs_as}} if ran_as and ran_as != runs_as else {}
     return {**answer, "runs_as": runs_as, **changed}
+
+
+_MOVES = {jobs.KIND: _move_job, clusters.KIND: clusters.move}

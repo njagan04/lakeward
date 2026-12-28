@@ -9,7 +9,10 @@ _JOB = {"job_id": {**_ID, "description": "From list_jobs."}}
 _RUN = {"run_id": {**_ID, "description": "From list_job_runs."}}
 _CLUSTER_ID = {"type": "string", "pattern": "^[A-Za-z0-9-]+$"}
 _CLUSTER = {"cluster_id": {**_CLUSTER_ID, "description": "From list_clusters."}}
-_RESOURCE = {"resource_type": {"type": "string", "enum": ["job"]}, "id": {**_ID, "description": "The job_id."}}
+_RESOURCE = {
+    "resource_type": {"type": "string", "enum": ["job", "cluster"]},
+    "id": {**_CLUSTER_ID, "description": "The job_id or cluster_id."},
+}
 _REASON = {"reason": {"type": "string", "description": "Why, shown in the approval dialog."}}
 _STATE_NAME = {"state_name": {"type": "string", "description": "Optional name for the saved state."}}
 _CONFIRM = {
@@ -17,6 +20,13 @@ _CONFIRM = {
         "type": "boolean",
         "description": "Only true after the human has explicitly agreed to delete the live job, in response to a "
         "prior requires_confirmation result.",
+    }
+}
+_CONFIRM_RESTART = {
+    "confirm_restart": {
+        "type": "boolean",
+        "description": "Only true after the human has explicitly agreed to restart the running cluster, in response "
+        "to a prior requires_confirmation result.",
     }
 }
 _LIMIT = {
@@ -29,8 +39,8 @@ _LIMIT = {
     }
 }
 _MAY_DELETE = (
-    "If the job did not exist in that state, returns requires_confirmation (it would delete it): ask the human, "
-    "then call again with confirm_delete=true."
+    "If it would delete the job (it did not exist in that state) or restart a running cluster, returns "
+    "requires_confirmation: ask the human, then call again with confirm_delete=true or confirm_restart=true."
 )
 _RECREATES = "A deleted job is created again under a new job_id."
 
@@ -157,7 +167,7 @@ TOOLS = [
     ),
     _tool(
         "get_cluster_definition",
-        "A cluster's state, why it stopped, and its full `definition` (Spark version, node types, size, Spark settings).",
+        "A cluster's state, why it stopped, and its full `definition` (Spark version, node types, size, Spark settings). Edit the definition for update_cluster_definition.",
         _CLUSTER,
         ("cluster_id",),
     ),
@@ -168,32 +178,67 @@ TOOLS = [
         ("cluster_id",),
     ),
     _tool(
+        "start_cluster",
+        "Start a terminated cluster. It costs money while it runs: the answer says after how many idle minutes it stops by itself.",
+        _CLUSTER,
+        ("cluster_id",),
+        destructiveHint=False,
+    ),
+    _tool(
+        "restart_cluster",
+        "Restart a running cluster. Everything that runs on it now is stopped, other people's work too.",
+        _CLUSTER,
+        ("cluster_id",),
+        idempotentHint=False,
+    ),
+    _tool(
+        "terminate_cluster",
+        "Stop a cluster. Everything that runs on it now is stopped, other people's work too. The cluster and its definition stay; start_cluster starts it again.",
+        _CLUSTER,
+        ("cluster_id",),
+        idempotentHint=True,
+    ),
+    _tool(
+        "update_cluster_definition",
+        "Replace a cluster's whole definition with `definition` (the one get_cluster_definition returns, with your edits; there is no partial patch). Saves the current state first; undo with back_definition. Set either num_workers or autoscale, not both. A terminated cluster stays terminated. A running one is restarted: returns requires_confirmation first; ask the human, then call again with confirm_restart=true.",
+        {
+            **_CLUSTER,
+            "definition": {"type": "object", "description": "The whole edited definition."},
+            "change_summary": {"type": "string", "description": "One line: what changed."},
+            **_STATE_NAME,
+            **_CONFIRM_RESTART,
+        },
+        ("cluster_id", "definition", "change_summary"),
+        idempotentHint=False,
+    ),
+    _tool(
         "list_snapshots",
-        "Saved states (versions, checkpoints) of a job: state_name, timestamp, reason, change_summary, oldest first. Use before rollback_definition.",
+        "Saved states (versions, checkpoints) of a job or cluster: state_name, timestamp, reason, change_summary, oldest first. Use before rollback_definition.",
         _RESOURCE,
         ("resource_type", "id"),
     ),
     _tool(
         "back_definition",
-        f"Undo the last change: move a job one saved state back (history is kept). forward_definition redoes. {_RECREATES} {_MAY_DELETE}",
-        {**_RESOURCE, **_CONFIRM},
+        f"Undo the last change: move a job or cluster one saved state back (history is kept). forward_definition redoes. {_RECREATES} {_MAY_DELETE}",
+        {**_RESOURCE, **_CONFIRM, **_CONFIRM_RESTART},
         ("resource_type", "id"),
         idempotentHint=False,
     ),
     _tool(
         "forward_definition",
-        f"Redo: move a job one saved state forward after back_definition. {_RECREATES} {_MAY_DELETE}",
-        {**_RESOURCE, **_CONFIRM},
+        f"Redo: move a job or cluster one saved state forward after back_definition. {_RECREATES} {_MAY_DELETE}",
+        {**_RESOURCE, **_CONFIRM, **_CONFIRM_RESTART},
         ("resource_type", "id"),
         idempotentHint=False,
     ),
     _tool(
         "rollback_definition",
-        f"Restore a job to a named state from list_snapshots. For one step use back_definition or forward_definition. {_RECREATES} {_MAY_DELETE}",
+        f"Restore a job or cluster to a named state from list_snapshots. For one step use back_definition or forward_definition. {_RECREATES} {_MAY_DELETE}",
         {
             **_RESOURCE,
             "state_name": {"type": "string", "description": "State to move to, from list_snapshots."},
             **_CONFIRM,
+            **_CONFIRM_RESTART,
         },
         ("resource_type", "id", "state_name"),
         idempotentHint=True,

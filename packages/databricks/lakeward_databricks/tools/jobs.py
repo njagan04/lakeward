@@ -9,8 +9,8 @@ _LISTS = ("tasks", "job_clusters", "parameters", "environments")
 _NAMES = ("task_key", "job_cluster_key", "environment_key", "name", "key")
 
 
-_OUTSIDE_EDIT = (
-    "Someone changed this job outside this server since its last saved state. Their version was saved as "
+OUTSIDE_EDIT = (
+    "Someone changed this outside this server since its last saved state. Their version was saved as "
     "the newest 'outside-edit' before this update replaced it: check that your definition includes their change."
 )
 
@@ -86,8 +86,8 @@ def get_job_definition(workspace: Workspace, job_id: str) -> dict:
     }
 
 
-def _missing(sent, stored, path: str = "") -> list[str]:
-    """Fields and list elements of `sent` that `stored` doesn't have."""
+def missing(sent, stored, path: str = "", values: bool = False) -> list[str]:
+    """Fields and list elements of `sent` that `stored` doesn't have; with `values`, also those with another value."""
     if isinstance(sent, dict) and isinstance(stored, dict):
         found = []
         for key, value in sent.items():
@@ -95,7 +95,7 @@ def _missing(sent, stored, path: str = "") -> list[str]:
             if key not in stored:
                 found += [here] if value not in (None, False, 0, "", [], {}) else []
             else:
-                found += _missing(value, stored[key], here)
+                found += missing(value, stored[key], here, values)
         return found
     if isinstance(sent, list) and isinstance(stored, list):
         found = []
@@ -105,9 +105,9 @@ def _missing(sent, stored, path: str = "") -> list[str]:
             if name:
                 other = next((s for s in stored if isinstance(s, dict) and s.get(name) == item[name]), None)
             here = f"{path}[{item[name] if name else i}]"
-            found += [here] if other is None else _missing(item, other, here)
+            found += [here] if other is None else missing(item, other, here, values)
         return found
-    return []
+    return [path] if values and sent not in (None, "") and str(sent) != str(stored) else []
 
 
 def _unwrapped(definition: dict) -> dict:
@@ -122,10 +122,10 @@ def _unwrapped(definition: dict) -> dict:
 def _notes(sent: dict, before: dict | None, after: dict) -> dict:
     """What the caller wouldn't expect about the stored job, if anything."""
     notes = {}
-    if missing := _missing(sent, after["settings"]):
-        notes["not_stored"] = missing
+    if not_stored := missing(sent, after["settings"], values=True):
+        notes["not_stored"] = not_stored
     if before:
-        if removed := _missing(before["settings"], after["settings"]):
+        if removed := missing(before["settings"], after["settings"]):
             notes["removed_settings"] = removed
         if before.get("run_as_user_name") != after.get("run_as_user_name"):
             notes["runs_as_changed"] = {"from": before.get("run_as_user_name"), "to": after.get("run_as_user_name")}
@@ -213,7 +213,7 @@ def update_job_definition(
         "change_summary": change_summary,
         "saved_state_name": saved["state_name"],
         **_notes(settings, before, after),
-        **({"outside_edit_replaced": _OUTSIDE_EDIT} if edited else {}),
+        **({"outside_edit_replaced": OUTSIDE_EDIT} if edited else {}),
     }
 
 
