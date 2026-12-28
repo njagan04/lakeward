@@ -1,3 +1,4 @@
+<!-- mcp-name: io.github.njagan04/lakeward-databricks -->
 # Databricks MCP server
 
 Server `lakeward-databricks` · 24 tools · [back to overview](https://github.com/njagan04/lakeward#readme)

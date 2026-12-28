@@ -117,10 +117,11 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           for _ in $(seq 30); do
-            curl -sf "https://pypi.org/pypi/lakeward-adf/$version/json" >/dev/null && exit 0
+            curl -sf "https://pypi.org/pypi/lakeward-adf/$version/json" >/dev/null &&
+              curl -sf "https://pypi.org/pypi/lakeward-databricks/$version/json" >/dev/null && exit 0
             sleep 10
           done
-          echo "lakeward-adf $version not on PyPI after 5 minutes"; exit 1
+          echo "$version not on PyPI after 5 minutes"; exit 1
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
       - name: Download and verify mcp-publisher
         run: |
@@ -132,6 +133,6 @@ jobs:
             --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" "$archive"
           tar xzf "$archive" mcp-publisher
-      - run: ./mcp-publisher validate server.json
+      - run: for f in server.json packages/databricks/server.json; do ./mcp-publisher validate $f; done
       - run: ./mcp-publisher login github-oidc
-      - run: ./mcp-publisher publish server.json
+      - run: for f in server.json packages/databricks/server.json; do ./mcp-publisher publish $f; done
