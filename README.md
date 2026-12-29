@@ -10,6 +10,7 @@ with a snapshot before every change and your approval on every write.
 [![CI](https://github.com/njagan04/lakeward/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/njagan04/lakeward/actions/workflows/ci.yml)
 [![PyPI: lakeward-adf](https://img.shields.io/pypi/v/lakeward-adf?label=lakeward-adf&color=8B5CF6)](https://pypi.org/project/lakeward-adf/)
 [![PyPI: lakeward-databricks](https://img.shields.io/pypi/v/lakeward-databricks?label=lakeward-databricks&color=8B5CF6)](https://pypi.org/project/lakeward-databricks/)
+[![Lakeward on Glama](https://glama.ai/mcp/servers/njagan04/lakeward/badges/score.svg)](https://glama.ai/mcp/servers/njagan04/lakeward)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-8B5CF6)](https://www.python.org/)
 [![MCP](https://img.shields.io/badge/MCP-server-8B5CF6)](https://modelcontextprotocol.io/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-D7FF3A)](https://github.com/njagan04/lakeward/blob/main/LICENSE)
@@ -114,6 +115,8 @@ Where the config goes:
 | VS Code (Copilot) | `.vscode/mcp.json`, under `"servers"` instead of `"mcpServers"` |
 
 The [ADF README](https://github.com/njagan04/lakeward/blob/main/packages/adf/README.md) and the [Databricks README](https://github.com/njagan04/lakeward/blob/main/packages/databricks/README.md) list all their tools and optional settings.
+
+You can also browse the tools and see the quality score on [Glama](https://glama.ai/mcp/servers/njagan04/lakeward).
 
 ## What happens when it changes something
 
