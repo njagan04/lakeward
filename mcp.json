@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "lakeward-adf": {
+      "command": "uvx",
+      "args": ["lakeward-adf"]
+    },
+    "lakeward-databricks": {
+      "command": "uvx",
+      "args": ["lakeward-databricks"]
+    }
+  }
+}

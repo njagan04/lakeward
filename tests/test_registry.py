@@ -51,6 +51,12 @@ class RegistryEntryTest(unittest.TestCase):
             readme = (ROOT / "packages" / folder / project["readme"]).read_text(encoding="utf-8")
             self.assertRegex(readme, rf"mcp-name: {re.escape(entry['name'])}(\s|-->)")
 
+    def test_plugin_file_starts_every_server_read_only(self):
+        # mcp.json is what plugin directories such as cursor.directory install from.
+        servers = json.loads((ROOT / "mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+        names = [project["name"] for _, project, _ in self.entries()]
+        self.assertEqual(servers, {name: {"command": "uvx", "args": [name]} for name in names})
+
 
 if __name__ == "__main__":
     unittest.main()
