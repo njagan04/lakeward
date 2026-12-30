@@ -1,6 +1,11 @@
 <div align="center">
 
-# Lakeward
+<h1>
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/njagan04/lakeward/main/.github/assets/logo-dark.svg">
+<img src="https://raw.githubusercontent.com/njagan04/lakeward/main/.github/assets/logo-light.svg" alt="Lakeward" width="380">
+</picture>
+</h1>
 
 **Ctrl+Z for your data pipelines.**
 
@@ -8,14 +13,14 @@ Open-source MCP servers that let any AI agent diagnose, fix and build on your da
 with a snapshot before every change and your approval on every write.
 
 [![CI](https://github.com/njagan04/lakeward/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/njagan04/lakeward/actions/workflows/ci.yml)
-[![PyPI: lakeward-adf](https://img.shields.io/pypi/v/lakeward-adf?label=lakeward-adf&color=8B5CF6)](https://pypi.org/project/lakeward-adf/)
-[![PyPI: lakeward-databricks](https://img.shields.io/pypi/v/lakeward-databricks?label=lakeward-databricks&color=8B5CF6)](https://pypi.org/project/lakeward-databricks/)
+[![PyPI: lakeward-adf](https://img.shields.io/pypi/v/lakeward-adf?label=lakeward-adf&color=1F5FBF)](https://pypi.org/project/lakeward-adf/)
+[![PyPI: lakeward-databricks](https://img.shields.io/pypi/v/lakeward-databricks?label=lakeward-databricks&color=1F5FBF)](https://pypi.org/project/lakeward-databricks/)
 [![Lakeward on Glama](https://glama.ai/mcp/servers/njagan04/lakeward/badges/score.svg)](https://glama.ai/mcp/servers/njagan04/lakeward)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-8B5CF6)](https://www.python.org/)
-[![MCP](https://img.shields.io/badge/MCP-server-8B5CF6)](https://modelcontextprotocol.io/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-D7FF3A)](https://github.com/njagan04/lakeward/blob/main/LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-1F5FBF)](https://www.python.org/)
+[![MCP](https://img.shields.io/badge/MCP-server-1F5FBF)](https://modelcontextprotocol.io/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-1F5FBF)](https://github.com/njagan04/lakeward/blob/main/LICENSE)
 
-<img src="https://raw.githubusercontent.com/njagan04/lakeward/main/.github/assets/lakeward-intro.webp" alt="Lakeward in 29 seconds: an outside edit breaks prod, the agent finds the real error, you approve the fix, and every change can be undone" width="860">
+<img src="https://raw.githubusercontent.com/njagan04/lakeward/main/.github/assets/lakeward-intro.webp" alt="Lakeward in 36 seconds: an outside edit breaks prod, the agent finds the real error, you approve the fix, and every change can be undone" width="860">
 
 [Install](#install) · [What it does](#what-it-does) · [How changes stay safe](#what-happens-when-it-changes-something) · Tools: [ADF](https://github.com/njagan04/lakeward/blob/main/packages/adf/README.md), [Databricks](https://github.com/njagan04/lakeward/blob/main/packages/databricks/README.md) · [Changelog](https://github.com/njagan04/lakeward/blob/main/CHANGELOG.md)
 
