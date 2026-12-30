@@ -1,6 +1,11 @@
 <div align="center">
 
-# Lakeward
+<h1>
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/njagan04/lakeward/main/.github/assets/logo-dark.svg">
+<img src="https://raw.githubusercontent.com/njagan04/lakeward/main/.github/assets/logo-light.svg" alt="Lakeward" width="380">
+</picture>
+</h1>
 
 **Ctrl+Z for your data pipelines.**
 
